@@ -1,0 +1,73 @@
+import argparse
+from urllib.parse import urlsplit
+from http.client import HTTPConnection, HTTPSConnection
+import time
+import sys
+
+
+DOWNLOAD_ATTEMPTS = 10
+CHUNK_SIZE = 65_536
+MEGA_BYTES = 1_000_000
+CONNECTION_TIMEOUT = 10
+
+def download_once(connection, path):
+  start_ns = time.monotonic_ns()
+
+  connection.request("GET", path)
+  response = connection.getresponse()
+
+  if response.status != 200:
+    raise Exception(f"HTTP {response.status} {response.reason}, ожидался 200 ОК")
+
+  bytes_read = 0
+  chunk_number = 0
+  while chunk := response.read(CHUNK_SIZE):
+    chunk_number += 1
+    bytes_read += len(chunk)
+
+  if bytes_read == 0:
+    raise Exception("Пустое тело ответа")
+
+  return [(time.monotonic_ns() - start_ns) / 1_000_000, bytes_read]
+
+def measure_speed(url):
+  url_parts = urlsplit(url)
+  if url_parts.scheme not in ['http', 'https']:
+    raise Exception("Ссылка должна быть HTTP или HTTPS")
+
+  connection_class = HTTPSConnection if url_parts.scheme == 'https' else HTTPConnection
+  connection = connection_class(url_parts.hostname, url_parts.port, timeout=CONNECTION_TIMEOUT)
+
+  total_bytes_read, total_elapsed_ms = 0, 0
+  for attempt in range(DOWNLOAD_ATTEMPTS):
+    elapsed_ms, bytes_read = download_once(connection, url_parts.path)
+    total_bytes_read += bytes_read
+    total_elapsed_ms += elapsed_ms
+    print(f"Прогресс: {(attempt + 1)/ DOWNLOAD_ATTEMPTS * 100:.0f}%")
+
+  print(f"Среднее время запроса: { total_elapsed_ms / 1000 / DOWNLOAD_ATTEMPTS:.2f} с")
+  print(f"Суммарный объём: { total_bytes_read / MEGA_BYTES:.2f} МБ")
+  print(f"Скорость скачивания: { (total_bytes_read / MEGA_BYTES * 8) / (total_elapsed_ms / 1000):.2f} Мбит/с")
+
+def main():
+  parser = argparse.ArgumentParser(description="""
+  Измерение входящей скорости интернета
+
+  Использование: python3 speedtest.py <url>
+  Укажите прямой HTTP(S)-адрес файла. Утилита скачает его 10 раз подряд и выведет
+  среднее время запроса, суммарный объём и скорость скачивания.
+
+  --help  Показать справку
+  """,
+  formatter_class=argparse.RawDescriptionHelpFormatter)
+  parser.add_argument("url", help="URL к файлу для скачивания")
+  args = parser.parse_args()
+
+  try:
+    measure_speed(args.url)
+    return 0
+  except Exception as error:
+    print(f"Ошибка: {error}", file=sys.stderr)
+    return 1
+
+raise SystemExit(main())
