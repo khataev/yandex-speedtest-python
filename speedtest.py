@@ -10,6 +10,20 @@ CHUNK_SIZE = 65_536
 MEGA_BYTES = 1_000_000
 CONNECTION_TIMEOUT = 10
 
+def calculate_bits_per_second(bytes, duration_ms):
+  return (bytes * 8) / (duration_ms / 1000)
+
+def report_progress(percentage):
+  print(f"Прогресс: {percentage:.0f}%")
+
+def report_success(total_bytes, average_request_duration_ms, bits_per_second):
+  print(f"Среднее время запроса: { average_request_duration_ms / 1000 :.2f} с")
+  print(f"Суммарный объём: { total_bytes / MEGA_BYTES:.2f} МБ")
+  print(f"Скорость скачивания: { bits_per_second / MEGA_BYTES :.2f} Мбит/с")
+
+def report_error(error):
+  print(f"Ошибка: {error}", file=sys.stderr)
+  
 def download_once(connection, path):
   start_ns = time.monotonic_ns()
 
@@ -43,11 +57,13 @@ def measure_speed(url):
     elapsed_ms, bytes_read = download_once(connection, url_parts.path)
     total_bytes_read += bytes_read
     total_elapsed_ms += elapsed_ms
-    print(f"Прогресс: {(attempt + 1)/ DOWNLOAD_ATTEMPTS * 100:.0f}%")
+    report_progress((attempt + 1)/ DOWNLOAD_ATTEMPTS * 100)
 
-  print(f"Среднее время запроса: { total_elapsed_ms / 1000 / DOWNLOAD_ATTEMPTS:.2f} с")
-  print(f"Суммарный объём: { total_bytes_read / MEGA_BYTES:.2f} МБ")
-  print(f"Скорость скачивания: { (total_bytes_read / MEGA_BYTES * 8) / (total_elapsed_ms / 1000):.2f} Мбит/с")
+  report_success(
+    total_bytes_read,
+    total_elapsed_ms / DOWNLOAD_ATTEMPTS, 
+    calculate_bits_per_second(total_bytes_read, total_elapsed_ms)
+  )
 
 def main():
   parser = argparse.ArgumentParser(description="""
@@ -67,7 +83,7 @@ def main():
     measure_speed(args.url)
     return 0
   except Exception as error:
-    print(f"Ошибка: {error}", file=sys.stderr)
+    report_error(error)
     return 1
 
 raise SystemExit(main())
