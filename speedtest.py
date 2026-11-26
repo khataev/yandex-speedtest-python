@@ -1,6 +1,7 @@
 import argparse
 from urllib.parse import urlsplit
 from http.client import HTTPConnection, HTTPSConnection
+from typing import cast
 import time
 import sys
 
@@ -10,21 +11,21 @@ CHUNK_SIZE = 65_536
 MEGA_BYTES = 1_000_000
 CONNECTION_TIMEOUT = 10
 
-def calculate_bits_per_second(bytes, duration_ms):
-  return (bytes * 8) / (duration_ms / 1000)
+def calculate_bits_per_second(byte_count: int, duration_ms: float) -> float:
+  return (byte_count * 8) / (duration_ms / 1000)
 
-def report_progress(percentage):
+def report_progress(percentage: float) -> None:
   print(f"Прогресс: {percentage:.0f}%")
 
-def report_success(total_bytes, average_request_duration_ms, bits_per_second):
+def report_success(total_bytes: int, average_request_duration_ms: float, bits_per_second: float) -> None:
   print(f"Среднее время запроса: { average_request_duration_ms / 1000 :.2f} с")
   print(f"Суммарный объём: { total_bytes / MEGA_BYTES:.2f} МБ")
   print(f"Скорость скачивания: { bits_per_second / MEGA_BYTES :.2f} Мбит/с")
 
-def report_error(error):
+def report_error(error: Exception) -> None:
   print(f"Ошибка: {error}", file=sys.stderr)
   
-def download_once(connection, path):
+def download_once(connection: HTTPConnection, path: str) -> tuple[float, int]:
   start_ns = time.monotonic_ns()
 
   connection.request("GET", path)
@@ -42,17 +43,21 @@ def download_once(connection, path):
   if bytes_read == 0:
     raise Exception("Пустое тело ответа")
 
-  return [(time.monotonic_ns() - start_ns) / 1_000_000, bytes_read]
+  elapsed_ms = (time.monotonic_ns() - start_ns) / 1_000_000
+  return elapsed_ms, bytes_read
 
-def measure_speed(url):
+def measure_speed(url: str) -> None:
   url_parts = urlsplit(url)
   if url_parts.scheme not in ['http', 'https']:
     raise Exception("Ссылка должна быть HTTP или HTTPS")
+  host = url_parts.hostname
+  if host is None:
+    raise ValueError("В ссылке должен быть указан хост")
 
   connection_class = HTTPSConnection if url_parts.scheme == 'https' else HTTPConnection
-  connection = connection_class(url_parts.hostname, url_parts.port, timeout=CONNECTION_TIMEOUT)
+  connection = connection_class(host, url_parts.port, timeout=CONNECTION_TIMEOUT)
 
-  total_bytes_read, total_elapsed_ms = 0, 0
+  total_bytes_read, total_elapsed_ms = 0, 0.0
   for attempt in range(DOWNLOAD_ATTEMPTS):
     elapsed_ms, bytes_read = download_once(connection, url_parts.path)
     total_bytes_read += bytes_read
@@ -65,7 +70,7 @@ def measure_speed(url):
     calculate_bits_per_second(total_bytes_read, total_elapsed_ms)
   )
 
-def main():
+def main() -> int:
   parser = argparse.ArgumentParser(description="""
   Измерение входящей скорости интернета
 
@@ -77,10 +82,10 @@ def main():
   """,
   formatter_class=argparse.RawDescriptionHelpFormatter)
   parser.add_argument("url", help="URL к файлу для скачивания")
-  args = parser.parse_args()
+  url = cast(str, parser.parse_args().url)
 
   try:
-    measure_speed(args.url)
+    measure_speed(url)
     return 0
   except Exception as error:
     report_error(error)
