@@ -1,0 +1,47 @@
+from typing import TypedDict, Literal
+from urllib.request import urlopen
+from pydantic import TypeAdapter
+from urllib.parse import urlsplit
+
+class Probe(TypedDict):
+  url: str
+class DownloadConfig(TypedDict):
+  probes: list[Probe]
+class YandexConfig(TypedDict):
+  download: DownloadConfig
+
+class YandexConfigClient:
+  """Configuration manager"""
+
+  def __init__(self):
+    self._config: YandexConfig | None
+    self._config_adapter: TypeAdapter[YandexConfig] = TypeAdapter(YandexConfig)
+
+  def _fetch_config(self) -> None:
+    try:
+      url = "https://yandex.ru/internet/api/v0/get-probes"
+      with urlopen(url, timeout=5) as response:
+          self._config = self._config_adapter.validate_json(response.read(), strict=True)
+    except Exception:
+      raise Exception("Не удалось загрузить конфигурацию")
+
+  def _get_probes(self, section: Literal["download"]) -> list[Probe]:
+    if self._config is None:
+      self._fetch_config()
+
+    probes = [
+      probe for probe in self._config[section]["probes"]
+      if urlsplit(probe["url"]).path.endswith("/50mb")
+    ]
+
+    if not probes:
+      probes = [
+        probe for probe in self._config[section]["probes"]
+        if "timeout" not in urlsplit(probe["url"]).query
+      ]
+
+    return probes
+
+  def download_probes(self) -> str:
+    return self._get_probes("download")
+    
