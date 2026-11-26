@@ -14,7 +14,7 @@ class YandexConfigClient:
   """Configuration manager"""
 
   def __init__(self):
-    self._config: YandexConfig | None
+    self._config: YandexConfig | None = None
     self._config_adapter: TypeAdapter[YandexConfig] = TypeAdapter(YandexConfig)
 
   def _fetch_config(self) -> None:
@@ -25,7 +25,7 @@ class YandexConfigClient:
     except Exception:
       raise Exception("Не удалось загрузить конфигурацию")
 
-  def _get_probes(self, section: Literal["download"]) -> list[Probe]:
+  def _get_probe(self, section: Literal["download"]) -> Probe:
     if self._config is None:
       self._fetch_config()
 
@@ -40,8 +40,8 @@ class YandexConfigClient:
         if "timeout" not in urlsplit(probe["url"]).query
       ]
 
-    return probes
+    return probes[0]
 
-  def download_probes(self) -> str:
-    return self._get_probes("download")
+  def download_probe(self) -> Probe:
+    return self._get_probe("download")
     
