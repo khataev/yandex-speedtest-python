@@ -13,21 +13,21 @@ class YandexConfig(TypedDict):
 class YandexConfigClient:
   """Configuration manager"""
 
-  def __init__(self):
+  def __init__(self) -> None:
     self._config: YandexConfig | None = None
     self._config_adapter: TypeAdapter[YandexConfig] = TypeAdapter(YandexConfig)
 
-  def _fetch_config(self) -> None:
+  def _fetch_config(self) -> YandexConfig:
     try:
       url = "https://yandex.ru/internet/api/v0/get-probes"
       with urlopen(url, timeout=5) as response:
-          self._config = self._config_adapter.validate_json(response.read(), strict=True)
+        return self._config_adapter.validate_json(response.read(), strict=True)
     except Exception:
       raise Exception("Не удалось загрузить конфигурацию")
 
   def _get_probe(self, section: Literal["download"]) -> Probe:
     if self._config is None:
-      self._fetch_config()
+      self._config = self._fetch_config()
 
     probes = [
       probe for probe in self._config[section]["probes"]
