@@ -8,14 +8,16 @@ from consts import CHUNK_SIZE, CONNECTION_TIMEOUT, DOWNLOAD_ATTEMPTS
 
 import formulas
 from simple_ui import report_success, report_error
-import tui_ui
+from tui_ui import TuiUI
+from interfaces import UI
 
 class Downloader:
   """Download manager"""
 
-  def __init__(self, url: str):
+  def __init__(self, url: str, ui: UI):
     # self._url = url
     self._parsed_url = urlsplit(url)
+    self._ui = ui
 
     if self._parsed_url.scheme not in ['http', 'https']:
       raise Exception("Ссылка должна быть HTTP или HTTPS")
@@ -40,7 +42,7 @@ class Downloader:
     while chunk := response.read(CHUNK_SIZE):
       chunk_number += 1
       bytes_read += len(chunk)
-      tui_ui.report_progress(bytes_read, int((time.monotonic_ns() - start_ns) / 1_000_000))
+      self._ui.report_progress(bytes_read, int((time.monotonic_ns() - start_ns) / 1_000_000))
 
     if bytes_read == 0:
       raise Exception("Пустое тело ответа")
@@ -50,6 +52,9 @@ class Downloader:
     
 class SpeedTest:
   """SpeedTest runner"""
+
+  def __init__(self, ui: UI):
+    self._ui = ui
 
   def _setup(self) -> None:
     self._config = YandexConfigClient()
@@ -62,18 +67,10 @@ class SpeedTest:
     if not probe:
       raise Exception("Сервер для скачивания не найден")
 
-    self._measure_speed(probe["url"])
+    downloader = Downloader(probe["url"], self._ui)
+    downloader.download()
 
-  def _measure_speed(self, url: str) -> None:
-
-    downloader = Downloader(url)
-    total_elapsed_ms, total_bytes_read = downloader.download()
-
-    report_success(
-      total_bytes_read,
-      total_elapsed_ms / DOWNLOAD_ATTEMPTS, 
-      formulas.calculate_bits_per_second(total_bytes_read, total_elapsed_ms)
-    )
+    self._ui.finish()
 
 def main() -> int:
   parser = argparse.ArgumentParser(
@@ -94,10 +91,11 @@ def main() -> int:
   args = parser.parse_args()
 
   try:
-    SpeedTest().run()
+    ui = TuiUI()
+    SpeedTest(ui).run()
     return 0
   except KeyboardInterrupt:
-    tui_ui.report_abort()
+    ui.report_abort()
     return 130
   except Exception as error:
     report_error(error)
