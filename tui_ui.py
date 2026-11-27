@@ -1,13 +1,17 @@
-from formulas import calculate_bits_per_second
-from consts import MEGA_BYTES
 import time
 import sys
+
+from consts import MEGA_BYTES
 
 RED = "\x1b[31m"
 GREEN = "\x1b[32m"
 RESET = "\x1b[0m"
 
 class TuiUI:
+
+  _FILLED_BAR = "█"
+  _EMPTY_BAR  = "░"
+  _PROGRESS_BAR_LENGTH = 25
 
   def __init__(self, refresh_interval_ms: int = 100) -> None:
     self._refresh_interval_ns = refresh_interval_ms * 1_000_000
@@ -19,16 +23,21 @@ class TuiUI:
   def update_next_render_at(self) -> None:
     self._next_render_at = time.monotonic_ns() + self._refresh_interval_ns
 
-  def report_progress(self, bytes_read: int, duration_ms: int) -> None:
-    if self._next_render_at > time.monotonic_ns():
+  def report_progress(self, percentage: float, bytes_read: int, bits_per_second: float, force: bool = False) -> None:
+    if not force and self._next_render_at > time.monotonic_ns():
       return
 
-    speed = calculate_bits_per_second(bytes_read, duration_ms)
     self.update_next_render_at()
-    print(f"\rПрочитано: {bytes_read / MEGA_BYTES:0.2f} МБ, Скорость: {speed / MEGA_BYTES:0.2f} Мбит/с", end="", flush=True)
+    print(f"\r{self._generate_progress_bar(percentage)}    Прочитано: {bytes_read / MEGA_BYTES:0.2f} МБ, Скорость: {bits_per_second / MEGA_BYTES:0.2f} Мбит/с", end="", flush=True)
 
   def finish(self) -> None:
     print(f"\n\n{GREEN}КОНЕЦ{RESET}")
 
   def report_error(self, error: Exception) -> None:
     print(f"Ошибка: {error}", file=sys.stderr)
+
+  def _generate_progress_bar(self, percentage: float) -> str:
+    filled_bars_length = int(percentage * self._PROGRESS_BAR_LENGTH / 100)
+    empty_bars_length  = self._PROGRESS_BAR_LENGTH - filled_bars_length
+    
+    return f"[{self._FILLED_BAR * filled_bars_length}{self._EMPTY_BAR * empty_bars_length}]"

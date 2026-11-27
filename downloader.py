@@ -5,9 +5,12 @@ from consts import CHUNK_SIZE, CONNECTION_TIMEOUT
 from urllib.parse import urlsplit
 from http.client import HTTPConnection, HTTPSConnection
 
+from formulas import calculate_bits_per_second
+
 class Downloader:
   """Download manager"""
 
+  # TODO: use requests lib?
   def __init__(self, url: str, ui: UI):
     # self._url = url
     self._parsed_url = urlsplit(url)
@@ -31,12 +34,20 @@ class Downloader:
     if response.status != 200:
       raise Exception(f"HTTP {response.status} {response.reason}, ожидался 200 ОК")
 
+    HUNDRED_PERCENTS = int(response.getheader("Content-Length"))
+
+    if HUNDRED_PERCENTS == 0:
+      raise Exception("Неверный заголовок Content-Length")
+
     bytes_read = 0
     chunk_number = 0
     while chunk := response.read(CHUNK_SIZE):
       chunk_number += 1
       bytes_read += len(chunk)
-      self._ui.report_progress(bytes_read, int((time.monotonic_ns() - start_ns) / 1_000_000))
+      speed = calculate_bits_per_second(bytes_read, (time.monotonic_ns() - start_ns) / 1_000_000)
+      self._ui.report_progress(bytes_read/HUNDRED_PERCENTS*100, bytes_read, speed)
+
+    self._ui.report_progress(bytes_read/HUNDRED_PERCENTS*100, bytes_read, speed, True)
 
     if bytes_read == 0:
       raise Exception("Пустое тело ответа")
