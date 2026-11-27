@@ -1,6 +1,7 @@
 from formulas import calculate_bits_per_second
 from consts import MEGA_BYTES
 import time
+import sys
 
 RED = "\x1b[31m"
 GREEN = "\x1b[32m"
@@ -28,3 +29,6 @@ class TuiUI:
 
   def finish(self) -> None:
     print(f"\n\n{GREEN}КОНЕЦ{RESET}")
+
+  def report_error(self, error: Exception) -> None:
+    print(f"Ошибка: {error}", file=sys.stderr)
