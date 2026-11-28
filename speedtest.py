@@ -3,7 +3,7 @@ import argparse
 from config_client import YandexConfigClient
 from downloader import Downloader
 from interfaces import UI
-from tui_ui import TuiUI 
+from tui_ui import TuiUI
 class SpeedTest:
   """SpeedTest runner"""
 
@@ -21,8 +21,7 @@ class SpeedTest:
     if not probe:
       raise Exception("Сервер для скачивания не найден")
 
-    downloader = Downloader(probe["url"], self._ui)
-    downloader.download()
+    Downloader.run(probe["url"], self._ui)
 
     self._ui.finish()
 

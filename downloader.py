@@ -7,51 +7,98 @@ from http.client import HTTPConnection, HTTPSConnection
 
 from formulas import calculate_bits_per_second
 
+from concurrent.futures import ThreadPoolExecutor
+from threading import Lock
+class ProgressCounter:
+  def __init__(self) -> None:
+    self._lock = Lock()
+    self._total_bytes_count = 0
+    self._max = 0
+
+  def increment_max(self, value: int) -> None:
+    with self._lock:
+      self._max += value
+
+  def increment(self, bytes_count: int) -> None:
+    with self._lock:
+      self._total_bytes_count += bytes_count
+
+  def total_bytes_count(self) -> int:
+    with self._lock:
+      return self._total_bytes_count
+
+  def progress(self) -> int:
+    with self._lock:
+      return int(self._total_bytes_count / self._max * 100) if self._max > 0 else 0
+
 class Downloader:
   """Download manager"""
 
   # TODO: use requests lib?
-  def __init__(self, url: str, ui: UI):
-    # self._url = url
+  def __init__(self, url: str, counter: ProgressCounter, ui: UI):
     self._parsed_url = urlsplit(url)
-    self._ui = ui
+    self._counter    = counter
+    self._ui         = ui
 
+  @classmethod
+  def run(cls, url: str, ui: UI) -> None:
+    counter = ProgressCounter()
+    downloader = cls(url, counter, ui)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+      workers = [pool.submit(downloader.download), pool.submit(downloader.download)]
+
+      MAX_DURATION_NS = 16 * 1_000 * 1_000_000
+      UI_UPDATE_INTERVAL_S = 0.5 # 500ms
+      start_ns = time.perf_counter_ns()
+      deadline_ns = start_ns + MAX_DURATION_NS
+      bytes_read = 0
+      while (now := time.perf_counter_ns()) < deadline_ns:
+        time.sleep(UI_UPDATE_INTERVAL_S)
+
+        bytes_read = counter.total_bytes_count()
+        speed = calculate_bits_per_second(bytes_read, (now - start_ns) / 1_000_000)
+        ui.report_progress(counter.progress(), bytes_read, speed)
+
+      speed = calculate_bits_per_second(bytes_read, (now - start_ns) / 1_000_000)
+      ui.report_progress(counter.progress(), bytes_read, speed, True)
+
+      print(f"\n{counter.total_bytes_count()}")
+
+      [worker.result() for worker in workers]
+
+
+  def download(self) -> None:
     if self._parsed_url.scheme not in ['http', 'https']:
       raise Exception("Ссылка должна быть HTTP или HTTPS")
 
     if self._parsed_url.hostname is None:
       raise ValueError("В ссылке должен быть указан хост")
 
-    connection_class = HTTPSConnection if self._parsed_url.scheme == 'https' else HTTPConnection
-    self._connection = connection_class(self._parsed_url.hostname, self._parsed_url.port, timeout=CONNECTION_TIMEOUT)
-
-  def download(self) -> tuple[float, int]:
-    start_ns = time.monotonic_ns()
-
-    self._connection.request("GET", self._parsed_url.path)
-    response = self._connection.getresponse()
+    connection = HTTPSConnection(self._parsed_url.hostname, self._parsed_url.port, timeout=CONNECTION_TIMEOUT)
+    connection.request("GET", self._parsed_url.path)
+    response = connection.getresponse()
 
     if response.status != 200:
       raise Exception(f"HTTP {response.status} {response.reason}, ожидался 200 ОК")
 
-    HUNDRED_PERCENTS = int(response.getheader("Content-Length"))
+    raw_length = response.getheader("Content-Length")
 
-    if HUNDRED_PERCENTS == 0:
-      raise Exception("Неверный заголовок Content-Length")
+    if raw_length is None:
+      raise Exception("Сервер не прислал Content-Length")
+
+    content_length = int(raw_length)
+    if content_length == 0:
+      raise Exception("Сервер вернул пустое тело ответа")
+
+    self._counter.increment_max(content_length)
 
     bytes_read = 0
-    chunk_number = 0
     while chunk := response.read(CHUNK_SIZE):
-      chunk_number += 1
       bytes_read += len(chunk)
-      speed = calculate_bits_per_second(bytes_read, (time.monotonic_ns() - start_ns) / 1_000_000)
-      self._ui.report_progress(bytes_read/HUNDRED_PERCENTS*100, bytes_read, speed)
+      self._counter.increment(len(chunk))
 
-    self._ui.report_progress(bytes_read/HUNDRED_PERCENTS*100, bytes_read, speed, True)
-
+    # TODO: нужно ли нам обрабатывать этот случай? При обрыве соединения ожидаю исключение от самой библиотеки?
     if bytes_read == 0:
       raise Exception("Пустое тело ответа")
-
-    elapsed_ms = (time.monotonic_ns() - start_ns) / 1_000_000
-    return elapsed_ms, bytes_read
    
