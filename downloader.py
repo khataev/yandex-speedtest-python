@@ -3,12 +3,12 @@ from interfaces import UI
 from consts import CHUNK_SIZE, CONNECTION_TIMEOUT
 
 from urllib.parse import urlsplit
-from http.client import HTTPConnection, HTTPSConnection
+from http.client import HTTPSConnection
 
 from formulas import calculate_bits_per_second
 
 from concurrent.futures import ThreadPoolExecutor
-from threading import Lock
+from threading import Lock, Event
 class ProgressCounter:
   def __init__(self) -> None:
     self._lock = Lock()
@@ -45,30 +45,36 @@ class Downloader:
     counter = ProgressCounter()
     downloader = cls(url, counter, ui)
 
+    stop = Event()
+
     with ThreadPoolExecutor(max_workers=2) as pool:
-      workers = [pool.submit(downloader.download), pool.submit(downloader.download)]
+      try:
+        workers = {pool.submit(downloader.download, stop) for _ in range(2)}
 
-      MAX_DURATION_NS = 16 * 1_000 * 1_000_000
-      UI_UPDATE_INTERVAL_S = 0.5 # 500ms
-      start_ns = time.perf_counter_ns()
-      deadline_ns = start_ns + MAX_DURATION_NS
-      bytes_read = 0
-      while (now := time.perf_counter_ns()) < deadline_ns:
-        time.sleep(UI_UPDATE_INTERVAL_S)
+        UI_UPDATE_INTERVAL_S = 0.5 # 500ms
+        start_ns = time.perf_counter_ns()
+        bytes_read = 0
+        while workers and (now := time.perf_counter_ns()):
+          for worker in tuple(workers):
+            if worker.done():
+              worker.result()
+              workers.remove(worker)
 
-        bytes_read = counter.total_bytes_count()
+          if workers:
+            time.sleep(UI_UPDATE_INTERVAL_S)
+
+            bytes_read = counter.total_bytes_count()
+            speed = calculate_bits_per_second(bytes_read, (now - start_ns) / 1_000_000)
+            ui.report_progress(counter.progress(), bytes_read, speed)
+
         speed = calculate_bits_per_second(bytes_read, (now - start_ns) / 1_000_000)
-        ui.report_progress(counter.progress(), bytes_read, speed)
+        ui.report_progress(counter.progress(), bytes_read, speed, True)
 
-      speed = calculate_bits_per_second(bytes_read, (now - start_ns) / 1_000_000)
-      ui.report_progress(counter.progress(), bytes_read, speed, True)
-
-      print(f"\n{counter.total_bytes_count()}")
-
-      [worker.result() for worker in workers]
+      finally:
+        stop.set()
 
 
-  def download(self) -> None:
+  def download(self, stop: Event) -> None:
     if self._parsed_url.scheme not in ['http', 'https']:
       raise Exception("Ссылка должна быть HTTP или HTTPS")
 
@@ -94,7 +100,7 @@ class Downloader:
     self._counter.increment_max(content_length)
 
     bytes_read = 0
-    while chunk := response.read(CHUNK_SIZE):
+    while not stop.is_set() and (chunk := response.read(CHUNK_SIZE)):
       bytes_read += len(chunk)
       self._counter.increment(len(chunk))
 
