@@ -9,6 +9,18 @@ from formulas import calculate_bits_per_second
 
 from concurrent.futures import ThreadPoolExecutor
 from threading import Lock, Event
+
+from typing import NamedTuple
+
+class CounterSnapshot(NamedTuple):
+  now: float
+  bytes_read: int
+  progress: int
+
+class FinalFrame(NamedTuple):
+  bytes_read: int
+  speed: float
+
 class ProgressCounter:
   def __init__(self) -> None:
     self._lock = Lock()
@@ -23,15 +35,14 @@ class ProgressCounter:
 
       self._total_bytes_count += bytes_count
 
-  # TODO: tuple to dict?
-  def snapshot(self) -> tuple[float, int, int]:
+  def snapshot(self) -> CounterSnapshot:
     with self._lock:
       now = time.perf_counter()
       bytes_read = self._total_bytes_count
       started_at = self._started_at
 
     progress = 0 if started_at is None else min(100, int((now - started_at) / self._duration * 100))
-    return now, bytes_read, progress
+    return CounterSnapshot(now=now, bytes_read=bytes_read, progress=progress)
 
 class Downloader:
   """Download manager"""
@@ -48,7 +59,7 @@ class Downloader:
     downloader = cls(url, counter, ui)
 
     stop = Event()
-    final_frame: tuple[int, float] | None = None
+    final_frame: FinalFrame | None = None
 
     # TODO: how to calculate capacity?
     with ThreadPoolExecutor(max_workers=100) as pool:
@@ -74,10 +85,11 @@ class Downloader:
 
           next_update_at = min(next_ui_at, next_sample_at)
           time.sleep(max(0.0, next_update_at - time.perf_counter()))
-          now, bytes_read, progress = counter.snapshot()
+          snap = counter.snapshot()
+          now, bytes_read, progress = snap.now, snap.bytes_read, snap.progress
 
           if progress == 100:
-            final_frame = (bytes_read, calculate_bits_per_second(bytes_read, now - start_at))
+            final_frame = FinalFrame(bytes_read=bytes_read, speed=calculate_bits_per_second(bytes_read, now - start_at))
             stop.set()
             break
 
@@ -103,8 +115,7 @@ class Downloader:
         stop.set()
 
     if final_frame is not None:
-      final_bytes, final_speed = final_frame
-      ui.report_progress(100, final_bytes, final_speed, 0, force=True)
+      ui.report_progress(100, final_frame.bytes_read, final_frame.speed, 0, force=True)
 
 
   def download(self, stop: Event) -> None:
