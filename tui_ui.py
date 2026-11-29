@@ -13,22 +13,26 @@ class TuiUI:
   _EMPTY_BAR  = "░"
   _PROGRESS_BAR_LENGTH = 25
 
-  def __init__(self, refresh_interval_ms: int = 100) -> None:
-    self._refresh_interval_ns = refresh_interval_ms * 1_000_000
+  def __init__(self, refresh_interval: int = 0.1, is_debug: bool = False) -> None:
+    self._is_debug = is_debug
+    self._refresh_interval = refresh_interval
     self.update_next_render_at()
 
   def report_abort(self) -> None:
     print(f"\n\n{RED}Тест остановлен{RESET}")
 
   def update_next_render_at(self) -> None:
-    self._next_render_at = time.monotonic_ns() + self._refresh_interval_ns
+    self._next_render_at = time.perf_counter() + self._refresh_interval
 
   def report_progress(self, percentage: float, bytes_read: int, bits_per_second: float, num_workers: int, force: bool = False) -> None:
-    if not force and self._next_render_at > time.monotonic_ns():
+    if not force and self._next_render_at > time.perf_counter():
       return
 
     self.update_next_render_at()
-    print(f"\r{self._generate_progress_bar(percentage)}    W: {num_workers}, Прочитано: {bytes_read / MEGA_BYTES:0.2f} МБ, Скорость: {bits_per_second / MEGA_BYTES:0.2f} Мбит/с", end="", flush=True)
+    if self._is_debug:
+      print(f"\r{self._generate_progress_bar(percentage)}    W: {num_workers}, Прочитано: {bytes_read / MEGA_BYTES:0.2f} МБ, Скорость: {bits_per_second / MEGA_BYTES:0.2f} Мбит/с", end="", flush=True)
+    else:
+      print(f"\r{self._generate_progress_bar(percentage)}    Прочитано: {bytes_read / MEGA_BYTES:0.2f} МБ, Скорость: {bits_per_second / MEGA_BYTES:0.2f} Мбит/с", end="", flush=True)
 
   def finish(self) -> None:
     print(f"\n\n{GREEN}КОНЕЦ{RESET}")

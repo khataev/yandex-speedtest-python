@@ -44,7 +44,7 @@ def main() -> int:
   args = parser.parse_args()
 
   try:
-    ui = TuiUI()
+    ui = TuiUI(is_debug=args.debug)
     SpeedTest(ui).run()
     return 0
   except KeyboardInterrupt:
