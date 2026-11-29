@@ -23,12 +23,12 @@ class TuiUI:
   def update_next_render_at(self) -> None:
     self._next_render_at = time.monotonic_ns() + self._refresh_interval_ns
 
-  def report_progress(self, percentage: float, bytes_read: int, bits_per_second: float, force: bool = False) -> None:
+  def report_progress(self, percentage: float, bytes_read: int, bits_per_second: float, num_workers: int, force: bool = False) -> None:
     if not force and self._next_render_at > time.monotonic_ns():
       return
 
     self.update_next_render_at()
-    print(f"\r{self._generate_progress_bar(percentage)}    Прочитано: {bytes_read / MEGA_BYTES:0.2f} МБ, Скорость: {bits_per_second / MEGA_BYTES:0.2f} Мбит/с", end="", flush=True)
+    print(f"\r{self._generate_progress_bar(percentage)}    W: {num_workers}, Прочитано: {bytes_read / MEGA_BYTES:0.2f} МБ, Скорость: {bits_per_second / MEGA_BYTES:0.2f} Мбит/с", end="", flush=True)
 
   def finish(self) -> None:
     print(f"\n\n{GREEN}КОНЕЦ{RESET}")

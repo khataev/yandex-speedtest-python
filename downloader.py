@@ -13,24 +13,25 @@ class ProgressCounter:
   def __init__(self) -> None:
     self._lock = Lock()
     self._total_bytes_count = 0
-    self._started_at = None
+    self._started_at: float | None = None
     self._duration = 10
 
   def increment_bytes(self, bytes_count: int) -> None:
     with self._lock:
-      if self._total_bytes_count == 0:
+      if self._started_at is None:
         self._started_at = time.perf_counter()
 
       self._total_bytes_count += bytes_count
 
-  def total_bytes_count(self) -> int:
+  # TODO: tuple to dict?
+  def snapshot(self) -> tuple[float, int, int]:
     with self._lock:
-      return self._total_bytes_count
+      now = time.perf_counter()
+      bytes_read = self._total_bytes_count
+      started_at = self._started_at
 
-  def progress(self) -> int:
-    with self._lock:
-
-      return 0 if self._started_at is None else int((time.perf_counter() - self._started_at) / self._duration * 100)
+    progress = 0 if started_at is None else min(100, int((now - started_at) / self._duration * 100))
+    return now, bytes_read, progress
 
 class Downloader:
   """Download manager"""
@@ -47,40 +48,63 @@ class Downloader:
     downloader = cls(url, counter, ui)
 
     stop = Event()
+    final_frame: tuple[int, float] | None = None
 
-    with ThreadPoolExecutor(max_workers=2) as pool:
+    # TODO: how to calculate capacity?
+    with ThreadPoolExecutor(max_workers=100) as pool:
       try:
         workers = [pool.submit(downloader.download, stop)]
 
-        UI_UPDATE_INTERVAL_S = 0.1 # 100ms
-        SPEED_EVAL_INTERVAL_S = 0.5 # 500ms
+        UI_UPDATE_INTERVAL_S = 0.1
+        SPEED_EVAL_INTERVAL_S = 1.2
         start_at = time.perf_counter()
         next_ui_at, next_sample_at = start_at + UI_UPDATE_INTERVAL_S, start_at + SPEED_EVAL_INTERVAL_S
-        bytes_read, progress = 0, 0
+        prev_bytes_read = 0
+        prev_measure_at = start_at
+        prev_instant_speed = 0.0
 
-        while workers and (now := time.perf_counter()):
+        while workers:
           for worker in tuple(workers):
             if worker.done():
               worker.result()
               workers.remove(worker)
 
-          if workers:
-            time.sleep(max(0.0, min(next_ui_at, next_sample_at) - now))
+          if not workers:
+            break
 
-            if now > next_ui_at:
-              progress = counter.progress()
-              bytes_read = counter.total_bytes_count()
-              speed = calculate_bits_per_second(bytes_read, now - start_at)
-              ui.report_progress(progress, bytes_read, speed)
+          next_update_at = min(next_ui_at, next_sample_at)
+          time.sleep(max(0.0, next_update_at - time.perf_counter()))
+          now, bytes_read, progress = counter.snapshot()
 
-              if progress == 100:
-                stop.set()
+          if progress == 100:
+            final_frame = (bytes_read, calculate_bits_per_second(bytes_read, now - start_at))
+            stop.set()
+            break
 
-        speed = calculate_bits_per_second(bytes_read, now - start_at)
-        ui.report_progress(progress, bytes_read, speed, True)
+          if now >= next_ui_at:
+            avg_speed = calculate_bits_per_second(bytes_read, now - start_at)
+            ui.report_progress(progress, bytes_read, avg_speed, sum(worker.running() for worker in workers))
+            next_ui_at = now + UI_UPDATE_INTERVAL_S
+
+          if now >= next_sample_at:
+            instant_speed = calculate_bits_per_second(bytes_read - prev_bytes_read, now - prev_measure_at)
+
+            # TODO: use some margin instead of strict gt?
+            if instant_speed > prev_instant_speed:
+              workers.append(pool.submit(downloader.download, stop))
+
+            prev_bytes_read, prev_measure_at, prev_instant_speed = bytes_read, now, instant_speed
+            next_sample_at = now + SPEED_EVAL_INTERVAL_S
+
+        for worker in workers:
+          worker.result()
 
       finally:
         stop.set()
+
+    if final_frame is not None:
+      final_bytes, final_speed = final_frame
+      ui.report_progress(100, final_bytes, final_speed, 0, force=True)
 
 
   def download(self, stop: Event) -> None:
@@ -112,7 +136,6 @@ class Downloader:
         bytes_read += len(chunk)
         self._counter.increment_bytes(len(chunk))
 
-    # TODO: нужно ли нам обрабатывать этот случай? При обрыве соединения ожидаю исключение от самой библиотеки?
-    if bytes_read == 0:
-      raise Exception("Пустое тело ответа")
-   
+      # TODO: нужно ли нам обрабатывать этот случай? При обрыве соединения ожидаю исключение от самой библиотеки?
+      if bytes_read == 0 and not stop.is_set():
+        raise Exception("Пустое тело ответа")
