@@ -126,6 +126,11 @@ class Downloader:
       raise ValueError("В ссылке должен быть указан хост")
 
     connection = HTTPSConnection(self._parsed_url.hostname, self._parsed_url.port, timeout=CONNECTION_TIMEOUT)
+
+    self._ui.debug_message(f"Устанавливаем соединение с {self._parsed_url.hostname}")
+    connection.connect()
+    self._ui.debug_message(f"Соединение установлено")
+
     while not stop.is_set():
       connection.request("GET", self._parsed_url.path)
       response = connection.getresponse()

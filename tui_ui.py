@@ -1,5 +1,6 @@
 import time
 import sys
+from queue import SimpleQueue
 
 from consts import MEGA_BYTES
 
@@ -13,10 +14,25 @@ class TuiUI:
   _EMPTY_BAR  = "░"
   _PROGRESS_BAR_LENGTH = 25
 
-  def __init__(self, refresh_interval: int = 0.1, is_debug: bool = False) -> None:
+  def __init__(self, refresh_interval: float = 0.1, is_debug: bool = False) -> None:
     self._is_debug = is_debug
     self._refresh_interval = refresh_interval
     self.update_next_render_at()
+    self._debug_messages: SimpleQueue[str] = SimpleQueue()
+
+  def debug_message(self, msg: str) -> None:
+    if self._is_debug:
+      self._debug_messages.put(msg)
+
+  def _print_debug_messages(self) -> None:
+    if self._debug_messages.empty():
+      return
+    
+    output = "\r\x1b[2K"
+    while not self._debug_messages.empty():
+      output += f"{self._debug_messages.get()}\n"
+
+    print(output, end="", flush=True)
 
   def report_abort(self) -> None:
     print(f"\n\n{RED}Тест остановлен{RESET}")
@@ -27,6 +43,8 @@ class TuiUI:
   def report_progress(self, percentage: float, bytes_read: int, bits_per_second: float, num_workers: int, force: bool = False) -> None:
     if not force and self._next_render_at > time.perf_counter():
       return
+
+    self._print_debug_messages()
 
     self.update_next_render_at()
     if self._is_debug:

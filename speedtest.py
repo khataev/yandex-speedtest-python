@@ -13,7 +13,6 @@ class SpeedTest:
   def _setup(self) -> None:
     self._config = YandexConfigClient()
 
-
   def run(self) -> None:
     self._setup()
 
@@ -43,8 +42,8 @@ def main() -> int:
 
   args = parser.parse_args()
 
+  ui = TuiUI(is_debug=args.debug)
   try:
-    ui = TuiUI(is_debug=args.debug)
     SpeedTest(ui).run()
     return 0
   except KeyboardInterrupt:
