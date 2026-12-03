@@ -14,6 +14,7 @@ from typing import NamedTuple
 
 class CounterSnapshot(NamedTuple):
   now: float
+  first_byte_at: float | None
   bytes_read: int
   progress: int
 
@@ -25,13 +26,13 @@ class ProgressCounter:
   def __init__(self) -> None:
     self._lock = Lock()
     self._total_bytes_count = 0
-    self._started_at: float | None = None
+    self._first_byte_at: float | None = None
     self._duration = 10
 
   def increment_bytes(self, bytes_count: int) -> None:
     with self._lock:
-      if self._started_at is None:
-        self._started_at = time.perf_counter()
+      if self._first_byte_at is None:
+        self._first_byte_at = time.perf_counter()
 
       self._total_bytes_count += bytes_count
 
@@ -39,10 +40,10 @@ class ProgressCounter:
     with self._lock:
       now = time.perf_counter()
       bytes_read = self._total_bytes_count
-      started_at = self._started_at
+      first_byte_at = self._first_byte_at
 
-    progress = 0 if started_at is None else min(100, int((now - started_at) / self._duration * 100))
-    return CounterSnapshot(now=now, bytes_read=bytes_read, progress=progress)
+    progress = 0 if first_byte_at is None else min(100, int((now - first_byte_at) / self._duration * 100))
+    return CounterSnapshot(first_byte_at=first_byte_at, now=now, bytes_read=bytes_read, progress=progress)
 
 class Downloader:
   """Download manager"""
@@ -66,6 +67,7 @@ class Downloader:
       try:
         workers = [pool.submit(downloader.download, stop)]
 
+        NEW_WORKER_MARGIN = 1.05
         UI_UPDATE_INTERVAL_S = 0.1
         SPEED_EVAL_INTERVAL_S = 1.2
         start_at = time.perf_counter()
@@ -73,6 +75,7 @@ class Downloader:
         prev_bytes_read = 0
         prev_measure_at = start_at
         prev_instant_speed = 0.0
+        keep_spawn_workers = True
 
         while workers:
           for worker in tuple(workers):
@@ -86,24 +89,27 @@ class Downloader:
           next_update_at = min(next_ui_at, next_sample_at)
           time.sleep(max(0.0, next_update_at - time.perf_counter()))
           snap = counter.snapshot()
-          now, bytes_read, progress = snap.now, snap.bytes_read, snap.progress
+          now, first_byte_at, bytes_read, progress = snap.now, snap.first_byte_at, snap.bytes_read, snap.progress
 
           if progress == 100:
-            final_frame = FinalFrame(bytes_read=bytes_read, speed=calculate_bits_per_second(bytes_read, now - start_at))
+            assert first_byte_at is not None, "Замер не может завершиться до получения данных"
+            
+            final_frame = FinalFrame(bytes_read=bytes_read, speed=calculate_bits_per_second(bytes_read, now - first_byte_at))
             stop.set()
             break
 
-          if now >= next_ui_at:
-            avg_speed = calculate_bits_per_second(bytes_read, now - start_at)
+          if first_byte_at and now >= next_ui_at:
+            avg_speed = calculate_bits_per_second(bytes_read, now - first_byte_at)
             ui.report_progress(progress, bytes_read, avg_speed, sum(worker.running() for worker in workers))
             next_ui_at = now + UI_UPDATE_INTERVAL_S
 
           if now >= next_sample_at:
             instant_speed = calculate_bits_per_second(bytes_read - prev_bytes_read, now - prev_measure_at)
 
-            # TODO: use some margin instead of strict gt?
-            if instant_speed > prev_instant_speed:
+            if keep_spawn_workers and instant_speed > NEW_WORKER_MARGIN * prev_instant_speed:
               workers.append(pool.submit(downloader.download, stop))
+            else:
+              keep_spawn_workers = False
 
             prev_bytes_read, prev_measure_at, prev_instant_speed = bytes_read, now, instant_speed
             next_sample_at = now + SPEED_EVAL_INTERVAL_S
@@ -126,10 +132,6 @@ class Downloader:
       raise ValueError("В ссылке должен быть указан хост")
 
     connection = HTTPSConnection(self._parsed_url.hostname, self._parsed_url.port, timeout=CONNECTION_TIMEOUT)
-
-    self._ui.debug_message(f"Устанавливаем соединение с {self._parsed_url.hostname}")
-    connection.connect()
-    self._ui.debug_message(f"Соединение установлено")
 
     while not stop.is_set():
       connection.request("GET", self._parsed_url.path)
