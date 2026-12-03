@@ -133,8 +133,12 @@ class Downloader:
 
     connection = HTTPSConnection(self._parsed_url.hostname, self._parsed_url.port, timeout=CONNECTION_TIMEOUT)
 
+    target = self._parsed_url.path or "/"
+    if self._parsed_url.query:
+      target += f"?{self._parsed_url.query}"
+
     while not stop.is_set():
-      connection.request("GET", self._parsed_url.path)
+      connection.request("GET", target)
       response = connection.getresponse()
 
       if response.status != 200:
