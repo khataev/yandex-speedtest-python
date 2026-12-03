@@ -138,26 +138,147 @@ class Downloader:
       target += f"?{self._parsed_url.query}"
 
     while not stop.is_set():
-      connection.request("GET", target)
-      response = connection.getresponse()
+      try:
+        connection.request("GET", target)
+        with connection.getresponse() as response:
+          if response.status != 200:
+            raise Exception(f"HTTP {response.status} {response.reason}, ожидался 200 ОК")
 
-      if response.status != 200:
-        raise Exception(f"HTTP {response.status} {response.reason}, ожидался 200 ОК")
+          raw_length = response.getheader("Content-Length")
 
-      raw_length = response.getheader("Content-Length")
+          if raw_length is None:
+            raise Exception("Сервер не прислал Content-Length")
 
-      if raw_length is None:
-        raise Exception("Сервер не прислал Content-Length")
+          content_length = int(raw_length)
+          if content_length == 0:
+            raise Exception("Сервер вернул пустое тело ответа")
 
-      content_length = int(raw_length)
-      if content_length == 0:
-        raise Exception("Сервер вернул пустое тело ответа")
-
-      bytes_read = 0
-      while not stop.is_set() and (chunk := response.read(CHUNK_SIZE)):
-        bytes_read += len(chunk)
-        self._counter.increment_bytes(len(chunk))
+          bytes_read = 0
+          while not stop.is_set() and (chunk := response.read(CHUNK_SIZE)):
+            bytes_read += len(chunk)
+            self._counter.increment_bytes(len(chunk))
+      finally:
+        connection.close()
 
       # TODO: нужно ли нам обрабатывать этот случай? При обрыве соединения ожидаю исключение от самой библиотеки?
       if bytes_read == 0 and not stop.is_set():
         raise Exception("Пустое тело ответа")
+
+from uuid import uuid4
+import os
+
+class Uploader:
+  """Download manager"""
+
+  # TODO: use requests lib?
+  def __init__(self, url: str, counter: ProgressCounter, ui: UI):
+    self._parsed_url = urlsplit(url)
+    self._counter    = counter
+    self._ui         = ui
+
+  @classmethod
+  def run(cls, url: str, ui: UI) -> None:
+    counter = ProgressCounter()
+    uploader = cls(url, counter, ui)
+
+    stop = Event()
+    final_frame: FinalFrame | None = None
+
+    # TODO: how to calculate capacity?
+    with ThreadPoolExecutor(max_workers=100) as pool:
+      try:
+        workers = [pool.submit(uploader.upload, stop)]
+
+        NEW_WORKER_MARGIN = 1.05
+        UI_UPDATE_INTERVAL_S = 0.1
+        SPEED_EVAL_INTERVAL_S = 1.2
+        start_at = time.perf_counter()
+        next_ui_at, next_sample_at = start_at + UI_UPDATE_INTERVAL_S, start_at + SPEED_EVAL_INTERVAL_S
+        prev_bytes_read = 0
+        prev_measure_at = start_at
+        prev_instant_speed = 0.0
+        keep_spawn_workers = True
+
+        while workers:
+          for worker in tuple(workers):
+            if worker.done():
+              worker.result()
+              workers.remove(worker)
+
+          if not workers:
+            break
+
+          next_update_at = min(next_ui_at, next_sample_at)
+          time.sleep(max(0.0, next_update_at - time.perf_counter()))
+          snap = counter.snapshot()
+          now, first_byte_at, bytes_read, progress = snap.now, snap.first_byte_at, snap.bytes_read, snap.progress
+
+          if progress == 100:
+            assert first_byte_at is not None, "Замер не может завершиться до получения данных"
+            
+            final_frame = FinalFrame(bytes_read=bytes_read, speed=calculate_bits_per_second(bytes_read, now - first_byte_at))
+            stop.set()
+            break
+
+          if first_byte_at and now >= next_ui_at:
+            avg_speed = calculate_bits_per_second(bytes_read, now - first_byte_at)
+            ui.report_progress(progress, bytes_read, avg_speed, sum(worker.running() for worker in workers))
+            next_ui_at = now + UI_UPDATE_INTERVAL_S
+
+          if now >= next_sample_at:
+            instant_speed = calculate_bits_per_second(bytes_read - prev_bytes_read, now - prev_measure_at)
+
+            if keep_spawn_workers and instant_speed > NEW_WORKER_MARGIN * prev_instant_speed:
+              workers.append(pool.submit(uploader.upload, stop))
+            else:
+              keep_spawn_workers = False
+
+            prev_bytes_read, prev_measure_at, prev_instant_speed = bytes_read, now, instant_speed
+            next_sample_at = now + SPEED_EVAL_INTERVAL_S
+
+        for worker in workers:
+          worker.result()
+
+      finally:
+        stop.set()
+
+    if final_frame is not None:
+      ui.report_progress(100, final_frame.bytes_read, final_frame.speed, 0, force=True)
+
+
+  def upload(self, stop: Event) -> None:
+    if self._parsed_url.scheme not in ['http', 'https']:
+      raise Exception("Ссылка должна быть HTTP или HTTPS")
+
+    if self._parsed_url.hostname is None:
+      raise ValueError("В ссылке должен быть указан хост")
+
+    connection = HTTPSConnection(self._parsed_url.hostname, self._parsed_url.port, timeout=CONNECTION_TIMEOUT)
+
+    target = self._parsed_url.path or "/"
+    if self._parsed_url.query:
+      target += f"?{self._parsed_url.query}"
+
+    payload = os.urandom(30 * 1024)
+    boundary = uuid4().hex
+    prefix = (
+      f"--{boundary}\r\n"
+      'Content-Disposition: form-data; name="data"; filename="blob"\r\n'
+      "Content-Type: application/octet-stream\r\n"
+      "\r\n"
+    ).encode("utf-8")
+    suffix = f"\r\n--{boundary}--\r\n".encode("utf-8")
+    body = prefix + payload + suffix
+
+    try:
+      while not stop.is_set():
+        connection.request("POST", target, body=body, headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
+        with connection.getresponse() as response:
+          if response.status != 200:
+            raise Exception(f"HTTP {response.status} {response.reason}, ожидался 200 ОК")
+
+          response.read()
+          if not stop.is_set():
+            self._counter.increment_bytes(len(payload))
+    finally:
+      connection.close()

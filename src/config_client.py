@@ -5,10 +5,11 @@ from urllib.parse import urlsplit
 
 class Probe(TypedDict):
   url: str
-class DownloadConfig(TypedDict):
+class ProbesConfig(TypedDict):
   probes: list[Probe]
 class YandexConfig(TypedDict):
-  download: DownloadConfig
+  download: ProbesConfig
+  upload: ProbesConfig
 
 class YandexConfigClient:
   """Configuration manager"""
@@ -25,7 +26,7 @@ class YandexConfigClient:
     except Exception:
       raise Exception("Не удалось загрузить конфигурацию")
 
-  def _get_probe(self, section: Literal["download"]) -> Probe:
+  def _get_probe(self, section: Literal["download", "upload"]) -> Probe:
     if self._config is None:
       self._config = self._fetch_config()
 
@@ -44,4 +45,7 @@ class YandexConfigClient:
 
   def download_probe(self) -> Probe:
     return self._get_probe("download")
+
+  def upload_probe(self) -> Probe:
+    return self._get_probe("upload")
     
