@@ -285,8 +285,8 @@ class Uploader:
       'Content-Disposition: form-data; name="data"; filename="blob"\r\n'
       "Content-Type: application/octet-stream\r\n"
       "\r\n"
-    ).encode("utf-8")
-    suffix = f"\r\n--{boundary}--\r\n".encode("utf-8")
+    ).encode("ascii")
+    suffix = f"\r\n--{boundary}--\r\n".encode("ascii")
     body = prefix + payload + suffix
 
     try:
