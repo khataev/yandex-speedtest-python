@@ -252,32 +252,31 @@ class UploadController:
 
     def __init__(self, progress_counter: ProgressCounter) -> None:
         self._progress_counter = progress_counter
-        self._next_check_at: float | None = None
+        self._period_started_at: float | None = None
         self._current_size = self.INITIAL_BODY_SIZE
         self._completed_requests_per_period = 0
         self._lock = Lock()
 
     def tick(self) -> None:
-        snap = self._progress_counter.snapshot()
-        if not snap.now:
-            return
-        
-        if not snap or not snap.first_byte_at:
-            return
+        with self._lock:
+            snap = self._progress_counter.snapshot()
+            if snap.first_byte_at is None:
+                return
 
-        if not self._next_check_at and snap.first_byte_at:
-            self._next_check_at = snap.first_byte_at + self.PERIOD_DURATION
+            if self._period_started_at is None:
+                self._period_started_at = snap.first_byte_at
+            if snap.now < self._period_started_at + self.PERIOD_DURATION:
+                return
 
-        if self._next_check_at and snap.now >= self._next_check_at:
-            with self._lock:
-                if self._completed_requests_per_period >= 10:
-                    # what is reference logic for body increase?
-                    self._current_size *= 2
-                elif 0 < self._completed_requests_per_period <= 4:
-                    self._current_size = int(self._current_size * 0.75)
-                
-                self._completed_requests_per_period = 0
-                self._next_check_at = snap.now + self.PERIOD_DURATION
+            elapsed = snap.now - self._period_started_at
+            rate = self._completed_requests_per_period / elapsed
+            if rate > 10:
+                self._current_size *= 2
+            elif 0 < rate < 4:
+                self._current_size = int(self._current_size * 0.75)
+
+            self._completed_requests_per_period = 0
+            self._period_started_at = snap.now
 
     def complete(self) -> None:
         with self._lock:
