@@ -273,7 +273,7 @@ class UploadController:
                 if self._completed_requests_per_period >= 10:
                     # what is reference logic for body increase?
                     self._current_size *= 2
-                elif self._completed_requests_per_period <= 4:
+                elif 0 < self._completed_requests_per_period <= 4:
                     self._current_size = int(self._current_size * 0.75)
                 
                 self._completed_requests_per_period = 0
@@ -347,7 +347,9 @@ class Uploader:
                     if not workers:
                         break
 
-                    next_update_at = min(next_ui_at, next_sample_at)
+                    next_update_at = min(
+                        next_ui_at, next_sample_at, next_controller_tick_at
+                    )
                     time.sleep(max(0.0, next_update_at - time.perf_counter()))
                     snap = counter.snapshot()
                     now, first_byte_at, bytes_read, progress = (
