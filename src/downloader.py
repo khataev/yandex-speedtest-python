@@ -250,8 +250,9 @@ class UploadController:
     PERIOD_DURATION = 1.2
     INITIAL_BODY_SIZE = 30 * 1024
 
-    def __init__(self, progress_counter: ProgressCounter) -> None:
+    def __init__(self, progress_counter: ProgressCounter, ui: UI) -> None:
         self._progress_counter = progress_counter
+        self._ui = ui
         self._period_started_at: float | None = None
         self._current_size = self.INITIAL_BODY_SIZE
         self._completed_requests_per_period = 0
@@ -270,6 +271,8 @@ class UploadController:
 
             elapsed = snap.now - self._period_started_at
             rate = self._completed_requests_per_period / elapsed
+            self._ui.set_debug_context("Upload rate", rate)
+            self._ui.set_debug_context("POST body size, KB", self._current_size / 1_000)
             if rate > 10:
                 self._current_size *= 2
             elif 0 < rate < 4:
@@ -311,7 +314,7 @@ class Uploader:
             raise ValueError("Сервер для отправки данных не найден")
 
         counter = ProgressCounter()
-        controller = UploadController(counter)
+        controller = UploadController(counter, ui)
         uploader = cls(probes[0]["url"], counter, ui, controller)
 
         stop = Event()
@@ -338,6 +341,8 @@ class Uploader:
                 keep_spawn_workers = True
 
                 while workers:
+                    ui.set_debug_context("Workers", len(workers))
+
                     for worker in tuple(workers):
                         if worker.done():
                             worker.result()

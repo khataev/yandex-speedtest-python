@@ -1,6 +1,6 @@
 import sys
 import time
-from queue import SimpleQueue
+from typing import Any
 
 from consts import MEGA_BYTES
 
@@ -18,21 +18,11 @@ class TuiUI:
         self._is_debug = is_debug
         self._refresh_interval = refresh_interval
         self.update_next_render_at()
-        self._debug_messages: SimpleQueue[str] = SimpleQueue()
+        self._debug_context: dict[str, Any] = {}
+        self._frame_line_breaks = 0
 
-    def debug_message(self, msg: str) -> None:
-        if self._is_debug:
-            self._debug_messages.put(msg)
-
-    def _print_debug_messages(self) -> None:
-        if self._debug_messages.empty():
-            return
-
-        output = "\r\x1b[2K"
-        while not self._debug_messages.empty():
-            output += f"{self._debug_messages.get()}\n"
-
-        print(output, end="", flush=True)
+    def set_debug_context(self, slug: str, message: Any) -> None:
+        self._debug_context[slug] = message
 
     def report_abort(self) -> None:
         print(f"\n\n{RED}Тест остановлен{RESET}")
@@ -51,21 +41,23 @@ class TuiUI:
         if not force and self._next_render_at > time.perf_counter():
             return
 
-        self._print_debug_messages()
-
         self.update_next_render_at()
-        if self._is_debug:
-            print(
-                f"\r{self._generate_progress_bar(percentage)}    W: {num_workers}, Прочитано: {bytes_read / MEGA_BYTES:0.2f} МБ, Скорость: {bits_per_second / MEGA_BYTES:0.2f} Мбит/с",
-                end="",
-                flush=True,
-            )
-        else:
-            print(
-                f"\r{self._generate_progress_bar(percentage)}    Прочитано: {bytes_read / MEGA_BYTES:0.2f} МБ, Скорость: {bits_per_second / MEGA_BYTES:0.2f} Мбит/с",
-                end="",
-                flush=True,
-            )
+        frame = (
+            f"{self._generate_progress_bar(percentage)}    "
+            f"Прочитано: {bytes_read / MEGA_BYTES:0.2f} МБ, "
+            f"Скорость: {bits_per_second / MEGA_BYTES:0.2f} Мбит/с"
+        )
+        if self._is_debug and self._debug_context:
+            frame += "\n\n ===== Доп сведения ===="
+            for key, value in self._debug_context.items():
+                frame += f"\n{key}: {value}"
+
+        up = f"\x1b[{self._frame_line_breaks}A" if self._frame_line_breaks else ""
+        # Erase from column two to avoid archiving the frame in tmux scrollback.
+        clear = f"\r{up}\x1b[C\x1b[J\r"
+        # No auto-wrap: each explicit newline advances exactly one row.
+        print(f"{clear}\x1b[?7l{frame}\x1b[?7h", end="", flush=True)
+        self._frame_line_breaks = frame.count("\n")
 
     def finish(self) -> None:
         print(f"\n\n{GREEN}КОНЕЦ{RESET}")

@@ -1,8 +1,8 @@
-from typing import Protocol
+from typing import Protocol, Any
 
 
 class UI(Protocol):
-    def debug_message(self, msg: str) -> None: ...
+    def set_debug_context(self, slug: str, message: Any) -> None: ...
     def report_progress(
         self,
         percentage: float,
