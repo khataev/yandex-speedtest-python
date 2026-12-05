@@ -249,6 +249,8 @@ class UploadController:
 
     PERIOD_DURATION = 1.2
     INITIAL_BODY_SIZE = 30 * 1024
+    MIN_BODY_SIZE = 8 * 1024
+    MAX_BODY_SIZE = 16 * 1024 * 1024
 
     def __init__(self, progress_counter: ProgressCounter, ui: UI) -> None:
         self._progress_counter = progress_counter
@@ -274,9 +276,11 @@ class UploadController:
             self._ui.set_debug_context("Upload rate", rate)
             self._ui.set_debug_context("POST body size, KB", self._current_size / 1_000)
             if rate > 10:
-                self._current_size *= 2
+                self._current_size = min(self.MAX_BODY_SIZE, self._current_size * 2)
             elif 0 < rate < 4:
-                self._current_size = int(self._current_size * 0.75)
+                self._current_size = max(
+                    self.MIN_BODY_SIZE, int(self._current_size * 0.75)
+                )
 
             self._completed_requests_per_period = 0
             self._period_started_at = snap.now
