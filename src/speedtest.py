@@ -12,10 +12,12 @@ class SpeedTest:
     def __init__(self, ui: UI):
         self._ui = ui
 
-    def run(self) -> None:
+    def run(self, test_download: bool = True, test_upload: bool = True) -> None:
         config = YandexConfigClient().get_config()
-        Downloader.run(config, self._ui)
-        Uploader.run(config, self._ui)
+        if test_download:
+            Downloader.run(config, self._ui)
+        if test_upload:
+            Uploader.run(config, self._ui)
 
         self._ui.finish()
 
@@ -35,12 +37,17 @@ def main() -> int:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("-d", "--debug", action="store_true", help="Режим отладки")
+    parser.add_argument("-do", "--download-only", action="store_true", help="Только оценка входящей скорости")
+    parser.add_argument("-uo", "--upload-only", action="store_true", help="Только оценка исходящей скорости")
 
     args = parser.parse_args()
 
     ui = TuiUI(is_debug=args.debug)
     try:
-        SpeedTest(ui).run()
+        if args.download_only and args.upload_only:
+            raise ValueError("Несовместимые режимы --download-only и --upload-only")
+        
+        SpeedTest(ui).run(test_download=not args.upload_only, test_upload=not args.download_only)
         return 0
     except KeyboardInterrupt:
         ui.report_abort()

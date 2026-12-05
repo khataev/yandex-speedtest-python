@@ -233,6 +233,7 @@ class Downloader:
 import os
 from uuid import uuid4
 
+
 class MultipartParams(NamedTuple):
     boundary: str
     payload: bytes
@@ -242,15 +243,62 @@ class MultipartParams(NamedTuple):
     def body(self) -> bytes:
         return self.prefix + self.payload + self.suffix
 
+
+class UploadController:
+    """Управляет размером посылаемых запросов"""
+
+    PERIOD_DURATION = 1.2
+    INITIAL_BODY_SIZE = 30 * 1024
+
+    def __init__(self, progress_counter: ProgressCounter) -> None:
+        self._progress_counter = progress_counter
+        self._next_check_at: float | None = None
+        self._current_size = self.INITIAL_BODY_SIZE
+        self._completed_requests_per_period = 0
+        self._lock = Lock()
+
+    def tick(self) -> None:
+        snap = self._progress_counter.snapshot()
+        if not snap.now:
+            return
+        
+        if not snap or not snap.first_byte_at:
+            return
+
+        if not self._next_check_at and snap.first_byte_at:
+            self._next_check_at = snap.first_byte_at + self.PERIOD_DURATION
+
+        if self._next_check_at and snap.now >= self._next_check_at:
+            with self._lock:
+                if self._completed_requests_per_period >= 10:
+                    # what is reference logic for body increase?
+                    self._current_size *= 2
+                elif self._completed_requests_per_period <= 4:
+                    self._current_size = int(self._current_size * 0.75)
+                
+                self._completed_requests_per_period = 0
+                self._next_check_at = snap.now + self.PERIOD_DURATION
+
+    def complete(self) -> None:
+        with self._lock:
+            self._completed_requests_per_period += 1
+
+    def current_size(self) -> int:
+        return self._current_size
+
+
 class Uploader:
     """Upload manager"""
 
     # TODO: use requests lib?
-    def __init__(self, url: str, counter: ProgressCounter, ui: UI):
+    def __init__(
+        self, url: str, counter: ProgressCounter, ui: UI, controller: UploadController
+    ):
         self._parsed_url = urlsplit(url)
         self._counter = counter
         self._ui = ui
         self._multipart_cache: dict[int, MultipartParams] = {}
+        self._controller = controller
 
     @staticmethod
     def select_probes(config: YandexConfig) -> list[Probe]:
@@ -264,7 +312,8 @@ class Uploader:
             raise ValueError("Сервер для отправки данных не найден")
 
         counter = ProgressCounter()
-        uploader = cls(probes[0]["url"], counter, ui)
+        controller = UploadController(counter)
+        uploader = cls(probes[0]["url"], counter, ui, controller)
 
         stop = Event()
         final_frame: FinalFrame | None = None
@@ -277,10 +326,12 @@ class Uploader:
                 NEW_WORKER_MARGIN = 1.05
                 UI_UPDATE_INTERVAL_S = 0.1
                 SPEED_EVAL_INTERVAL_S = 1.2
+                CONTROLLER_TICK_INTERVAL_S = 0.25
                 start_at = time.perf_counter()
-                next_ui_at, next_sample_at = (
+                next_ui_at, next_sample_at, next_controller_tick_at = (
                     start_at + UI_UPDATE_INTERVAL_S,
                     start_at + SPEED_EVAL_INTERVAL_S,
+                    start_at + CONTROLLER_TICK_INTERVAL_S,
                 )
                 prev_bytes_read = 0
                 prev_measure_at = start_at
@@ -352,6 +403,10 @@ class Uploader:
                         )
                         next_sample_at = now + SPEED_EVAL_INTERVAL_S
 
+                    if now >= next_controller_tick_at:
+                        controller.tick()
+                        next_controller_tick_at = now + CONTROLLER_TICK_INTERVAL_S
+
                 for worker in workers:
                     worker.result()
 
@@ -380,7 +435,9 @@ class Uploader:
 
         try:
             while not stop.is_set():
-                params = self._generate_multipart_params(30 * 1024)
+                params = self._generate_multipart_params(
+                    self._controller.current_size()
+                )
                 connection.request(
                     "POST",
                     target,
@@ -398,6 +455,7 @@ class Uploader:
                     response.read()
                     if not stop.is_set():
                         self._counter.increment_bytes(len(params.payload))
+                        self._controller.complete()
         finally:
             connection.close()
 
@@ -416,6 +474,8 @@ class Uploader:
                 "\r\n"
             ).encode("ascii")
             suffix = f"\r\n--{boundary}--\r\n".encode("ascii")
-            params = MultipartParams(boundary=boundary, payload=payload, prefix=prefix, suffix=suffix)
-            
+            params = MultipartParams(
+                boundary=boundary, payload=payload, prefix=prefix, suffix=suffix
+            )
+
             return params
