@@ -233,15 +233,24 @@ class Downloader:
 import os
 from uuid import uuid4
 
+class MultipartParams(NamedTuple):
+    boundary: str
+    payload: bytes
+    prefix: bytes
+    suffix: bytes
+
+    def body(self) -> bytes:
+        return self.prefix + self.payload + self.suffix
 
 class Uploader:
-    """Download manager"""
+    """Upload manager"""
 
     # TODO: use requests lib?
     def __init__(self, url: str, counter: ProgressCounter, ui: UI):
         self._parsed_url = urlsplit(url)
         self._counter = counter
         self._ui = ui
+        self._multipart_cache: dict[int, MultipartParams] = {}
 
     @staticmethod
     def select_probes(config: YandexConfig) -> list[Probe]:
@@ -369,25 +378,15 @@ class Uploader:
         if self._parsed_url.query:
             target += f"?{self._parsed_url.query}"
 
-        payload = os.urandom(30 * 1024)
-        boundary = uuid4().hex
-        prefix = (
-            f"--{boundary}\r\n"
-            'Content-Disposition: form-data; name="data"; filename="blob"\r\n'
-            "Content-Type: application/octet-stream\r\n"
-            "\r\n"
-        ).encode("ascii")
-        suffix = f"\r\n--{boundary}--\r\n".encode("ascii")
-        body = prefix + payload + suffix
-
         try:
             while not stop.is_set():
+                params = self._generate_multipart_params(30 * 1024)
                 connection.request(
                     "POST",
                     target,
-                    body=body,
+                    body=params.body(),
                     headers={
-                        "Content-Type": f"multipart/form-data; boundary={boundary}"
+                        "Content-Type": f"multipart/form-data; boundary={params.boundary}"
                     },
                 )
                 with connection.getresponse() as response:
@@ -398,6 +397,25 @@ class Uploader:
 
                     response.read()
                     if not stop.is_set():
-                        self._counter.increment_bytes(len(payload))
+                        self._counter.increment_bytes(len(params.payload))
         finally:
             connection.close()
+
+    def _generate_multipart_params(self, size: int) -> MultipartParams:
+        if size in self._multipart_cache:
+            return self._multipart_cache[size]
+        else:
+            self._multipart_cache.clear()
+
+            payload = os.urandom(size)
+            boundary = uuid4().hex
+            prefix = (
+                f"--{boundary}\r\n"
+                'Content-Disposition: form-data; name="data"; filename="blob"\r\n'
+                "Content-Type: application/octet-stream\r\n"
+                "\r\n"
+            ).encode("ascii")
+            suffix = f"\r\n--{boundary}--\r\n".encode("ascii")
+            params = MultipartParams(boundary=boundary, payload=payload, prefix=prefix, suffix=suffix)
+            
+            return params
