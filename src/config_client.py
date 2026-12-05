@@ -39,7 +39,7 @@ class YandexConfigClient:
             raise ConfigLoadError("Не удалось загрузить конфигурацию") from exc
 
         try:
-            self._config_adapter.validate_json(data, strict=True)
+            return self._config_adapter.validate_json(data, strict=True)
         except ValidationError as exc:
             raise ConfigLoadError("Сервер вернул некорректную конфигурацию") from exc
 
