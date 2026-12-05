@@ -6,38 +6,44 @@ from pydantic import TypeAdapter, ValidationError
 
 
 class Probe(TypedDict):
-  url: str
-  timeout: NotRequired[int]
+    url: str
+    timeout: NotRequired[int]
+
+
 class ProbesConfig(TypedDict):
-  probes: list[Probe]
+    probes: list[Probe]
+
+
 class YandexConfig(TypedDict):
-  download: ProbesConfig
-  upload: ProbesConfig
+    download: ProbesConfig
+    upload: ProbesConfig
+
 
 class ConfigLoadError(RuntimeError):
     pass
+
+
 class YandexConfigClient:
-  """Configuration manager"""
+    """Configuration manager"""
 
-  def __init__(self) -> None:
-    self._config: YandexConfig | None = None
-    self._config_adapter: TypeAdapter[YandexConfig] = TypeAdapter(YandexConfig)
+    def __init__(self) -> None:
+        self._config: YandexConfig | None = None
+        self._config_adapter: TypeAdapter[YandexConfig] = TypeAdapter(YandexConfig)
 
-  def _fetch_config(self) -> YandexConfig:
-    try:
-      url = "https://yandex.ru/internet/api/v0/get-probes"
-      with urlopen(url, timeout=5) as response:
-        data = response.read()
-    except (OSError, HTTPException) as exc:
-        raise ConfigLoadError("Не удалось загрузить конфигурацию") from exc
+    def _fetch_config(self) -> YandexConfig:
+        try:
+            url = "https://yandex.ru/internet/api/v0/get-probes"
+            with urlopen(url, timeout=5) as response:
+                data = response.read()
+        except (OSError, HTTPException) as exc:
+            raise ConfigLoadError("Не удалось загрузить конфигурацию") from exc
 
-    try:
-      self._config_adapter.validate_json(data, strict=True)
-    except ValidationError as exc:
-        raise ConfigLoadError("Сервер вернул некорректную конфигурацию") from exc 
+        try:
+            self._config_adapter.validate_json(data, strict=True)
+        except ValidationError as exc:
+            raise ConfigLoadError("Сервер вернул некорректную конфигурацию") from exc
 
-
-  def get_config(self) -> YandexConfig:
-    if self._config is None:
-      self._config = self._fetch_config()
-    return self._config
+    def get_config(self) -> YandexConfig:
+        if self._config is None:
+            self._config = self._fetch_config()
+        return self._config
