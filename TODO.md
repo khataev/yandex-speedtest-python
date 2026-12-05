@@ -45,4 +45,5 @@
 
 ## 7. GitHub Actions
 
-- [ ] 7.1. Настроить CI для запуска линтера Ruff (`ruff check .`) и проверки типов mypy (`mypy --strict .`) при пушах и в pull request.
+- [x] 7.1 Настроить прогон mypy и ruff
+- [ ] 7.2. Настроить CI для запуска проверок при пушах и в pull request.
