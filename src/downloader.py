@@ -11,6 +11,10 @@ from formulas import calculate_bits_per_second
 from interfaces import UI
 
 
+class ServerResponseError(RuntimeError):
+  """Ответ сервера не позволяет выполнить замер скорости."""
+
+
 class CounterSnapshot(NamedTuple):
   now: float
   first_byte_at: float | None
@@ -135,7 +139,7 @@ class Downloader:
 
   def download(self, stop: Event) -> None:
     if self._parsed_url.scheme not in ['http', 'https']:
-      raise Exception("Ссылка должна быть HTTP или HTTPS")
+      raise ValueError("Ссылка должна быть HTTP или HTTPS")
 
     if self._parsed_url.hostname is None:
       raise ValueError("В ссылке должен быть указан хост")
@@ -151,16 +155,16 @@ class Downloader:
         connection.request("GET", target)
         with connection.getresponse() as response:
           if response.status != 200:
-            raise Exception(f"HTTP {response.status} {response.reason}, ожидался 200 ОК")
+            raise ServerResponseError(f"HTTP {response.status} {response.reason}, ожидался 200 ОК")
 
           raw_length = response.getheader("Content-Length")
 
           if raw_length is None:
-            raise Exception("Сервер не прислал Content-Length")
+            raise ServerResponseError("Сервер не прислал Content-Length")
 
           content_length = int(raw_length)
           if content_length == 0:
-            raise Exception("Сервер вернул пустое тело ответа")
+            raise ServerResponseError("Сервер вернул пустое тело ответа")
 
           bytes_read = 0
           while not stop.is_set() and (chunk := response.read(CHUNK_SIZE)):
@@ -171,7 +175,7 @@ class Downloader:
 
       # TODO: нужно ли нам обрабатывать этот случай? При обрыве соединения ожидаю исключение от самой библиотеки?
       if bytes_read == 0 and not stop.is_set():
-        raise Exception("Пустое тело ответа")
+        raise ServerResponseError("Пустое тело ответа")
 
 import os
 from uuid import uuid4
@@ -267,7 +271,7 @@ class Uploader:
 
   def upload(self, stop: Event) -> None:
     if self._parsed_url.scheme not in ['http', 'https']:
-      raise Exception("Ссылка должна быть HTTP или HTTPS")
+      raise ValueError("Ссылка должна быть HTTP или HTTPS")
 
     if self._parsed_url.hostname is None:
       raise ValueError("В ссылке должен быть указан хост")
@@ -294,7 +298,7 @@ class Uploader:
         connection.request("POST", target, body=body, headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
         with connection.getresponse() as response:
           if response.status != 200:
-            raise Exception(f"HTTP {response.status} {response.reason}, ожидался 200 ОК")
+            raise ServerResponseError(f"HTTP {response.status} {response.reason}, ожидался 200 ОК")
 
           response.read()
           if not stop.is_set():
