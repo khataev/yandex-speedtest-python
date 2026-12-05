@@ -1,6 +1,8 @@
 from typing import NotRequired, TypedDict
 from urllib.request import urlopen
+
 from pydantic import TypeAdapter
+
 
 class Probe(TypedDict):
   url: str

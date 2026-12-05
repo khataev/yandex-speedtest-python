@@ -4,6 +4,8 @@ from config_client import YandexConfigClient
 from downloader import Downloader, Uploader
 from interfaces import UI
 from tui_ui import TuiUI
+
+
 class SpeedTest:
   """SpeedTest runner"""
 

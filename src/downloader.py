@@ -1,17 +1,15 @@
 import time
-from interfaces import UI
+from concurrent.futures import ThreadPoolExecutor
+from http.client import HTTPSConnection
+from threading import Event, Lock
+from typing import NamedTuple
+from urllib.parse import urlsplit
+
 from config_client import Probe, YandexConfig
 from consts import CHUNK_SIZE, CONNECTION_TIMEOUT
-
-from urllib.parse import urlsplit
-from http.client import HTTPSConnection
-
 from formulas import calculate_bits_per_second
+from interfaces import UI
 
-from concurrent.futures import ThreadPoolExecutor
-from threading import Lock, Event
-
-from typing import NamedTuple
 
 class CounterSnapshot(NamedTuple):
   now: float
@@ -175,8 +173,9 @@ class Downloader:
       if bytes_read == 0 and not stop.is_set():
         raise Exception("Пустое тело ответа")
 
-from uuid import uuid4
 import os
+from uuid import uuid4
+
 
 class Uploader:
   """Download manager"""

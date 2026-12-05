@@ -1,5 +1,7 @@
 import sys
+
 from consts import MEGA_BYTES
+
 
 def report_progress(percentage: float) -> None:
   print(f"Прогресс: {percentage:.0f}%")

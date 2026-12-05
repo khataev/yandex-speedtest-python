@@ -1,5 +1,5 @@
-import time
 import sys
+import time
 from queue import SimpleQueue
 
 from consts import MEGA_BYTES
