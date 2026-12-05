@@ -37,8 +37,18 @@ def main() -> int:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("-d", "--debug", action="store_true", help="Режим отладки")
-    parser.add_argument("-do", "--download-only", action="store_true", help="Только оценка входящей скорости")
-    parser.add_argument("-uo", "--upload-only", action="store_true", help="Только оценка исходящей скорости")
+    parser.add_argument(
+        "-do",
+        "--download-only",
+        action="store_true",
+        help="Только оценка входящей скорости",
+    )
+    parser.add_argument(
+        "-uo",
+        "--upload-only",
+        action="store_true",
+        help="Только оценка исходящей скорости",
+    )
 
     args = parser.parse_args()
 
@@ -46,8 +56,10 @@ def main() -> int:
     try:
         if args.download_only and args.upload_only:
             raise ValueError("Несовместимые режимы --download-only и --upload-only")
-        
-        SpeedTest(ui).run(test_download=not args.upload_only, test_upload=not args.download_only)
+
+        SpeedTest(ui).run(
+            test_download=not args.upload_only, test_upload=not args.download_only
+        )
         return 0
     except KeyboardInterrupt:
         ui.report_abort()
