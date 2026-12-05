@@ -1,7 +1,8 @@
+from http.client import HTTPException
 from typing import NotRequired, TypedDict
 from urllib.request import urlopen
 
-from pydantic import TypeAdapter
+from pydantic import TypeAdapter, ValidationError
 
 
 class Probe(TypedDict):
@@ -13,6 +14,8 @@ class YandexConfig(TypedDict):
   download: ProbesConfig
   upload: ProbesConfig
 
+class ConfigLoadError(RuntimeError):
+    pass
 class YandexConfigClient:
   """Configuration manager"""
 
@@ -24,9 +27,15 @@ class YandexConfigClient:
     try:
       url = "https://yandex.ru/internet/api/v0/get-probes"
       with urlopen(url, timeout=5) as response:
-        return self._config_adapter.validate_json(response.read(), strict=True)
-    except Exception:
-      raise Exception("Не удалось загрузить конфигурацию")
+        data = response.read()
+    except (OSError, HTTPException) as exc:
+        raise ConfigLoadError("Не удалось загрузить конфигурацию") from exc
+
+    try:
+      self._config_adapter.validate_json(data, strict=True)
+    except ValidationError as exc:
+        raise ConfigLoadError("Сервер вернул некорректную конфигурацию") from exc 
+
 
   def get_config(self) -> YandexConfig:
     if self._config is None:

@@ -47,7 +47,7 @@ def main() -> int:
   except Exception as error:
     ui.report_error(error)
     if args.debug:
-      raise error
+      raise
     return 1
 
 raise SystemExit(main())
