@@ -10,22 +10,10 @@ class SpeedTest:
   def __init__(self, ui: UI):
     self._ui = ui
 
-  def _setup(self) -> None:
-    self._config = YandexConfigClient()
-
   def run(self) -> None:
-    self._setup()
-
-    probe = self._config.download_probe()
-    if not probe:
-      raise Exception("Сервер для скачивания данных не найден")
-
-    Downloader.run(probe["url"], self._ui)
-
-    probe = self._config.upload_probe()
-    if not probe:
-      raise Exception("Сервер для отправки данных не найден")
-    Uploader.run(probe["url"], self._ui)
+    config = YandexConfigClient().get_config()
+    Downloader.run(config, self._ui)
+    Uploader.run(config, self._ui)
 
     self._ui.finish()
 

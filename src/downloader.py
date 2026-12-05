@@ -1,5 +1,6 @@
 import time
 from interfaces import UI
+from config_client import Probe, YandexConfig
 from consts import CHUNK_SIZE, CONNECTION_TIMEOUT
 
 from urllib.parse import urlsplit
@@ -54,10 +55,20 @@ class Downloader:
     self._counter    = counter
     self._ui         = ui
 
+  @staticmethod
+  def select_probes(config: YandexConfig) -> list[Probe]:
+    probes = [probe for probe in config["download"]["probes"] if probe["url"]]
+    preferred = [probe for probe in probes if urlsplit(probe["url"]).path.endswith("/50mb")]
+    return preferred or [probe for probe in probes if "timeout" not in urlsplit(probe["url"]).query]
+
   @classmethod
-  def run(cls, url: str, ui: UI) -> None:
+  def run(cls, config: YandexConfig, ui: UI) -> None:
+    probes = cls.select_probes(config)
+    if not probes:
+      raise ValueError("Сервер для скачивания данных не найден")
+
     counter = ProgressCounter()
-    downloader = cls(url, counter, ui)
+    downloader = cls(probes[0]["url"], counter, ui)
 
     stop = Event()
     final_frame: FinalFrame | None = None
@@ -176,10 +187,19 @@ class Uploader:
     self._counter    = counter
     self._ui         = ui
 
+  @staticmethod
+  def select_probes(config: YandexConfig) -> list[Probe]:
+    probes = (probe for probe in config["upload"]["probes"] if probe["url"])
+    return sorted(probes, key=lambda probe: bool(probe.get("timeout")))
+
   @classmethod
-  def run(cls, url: str, ui: UI) -> None:
+  def run(cls, config: YandexConfig, ui: UI) -> None:
+    probes = cls.select_probes(config)
+    if not probes:
+      raise ValueError("Сервер для отправки данных не найден")
+
     counter = ProgressCounter()
-    uploader = cls(url, counter, ui)
+    uploader = cls(probes[0]["url"], counter, ui)
 
     stop = Event()
     final_frame: FinalFrame | None = None
