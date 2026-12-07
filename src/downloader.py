@@ -293,7 +293,7 @@ class UploadController:
         return self._current_size
 
 
-class Uploader:
+class SimpleUploader:
     """Upload manager"""
 
     # TODO: use requests lib?
@@ -489,3 +489,7 @@ class Uploader:
             )
 
             return params
+
+
+class SseUploader:
+    pass

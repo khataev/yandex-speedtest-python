@@ -1,7 +1,7 @@
 import argparse
 
 from config_client import YandexConfigClient
-from downloader import Downloader, Uploader
+from downloader import Downloader, SimpleUploader
 from interfaces import UI
 from tui_ui import TuiUI
 
@@ -17,7 +17,7 @@ class SpeedTest:
         if test_download:
             Downloader.run(config, self._ui)
         if test_upload:
-            Uploader.run(config, self._ui)
+            SimpleUploader.run(config, self._ui)
 
         self._ui.finish()
 
