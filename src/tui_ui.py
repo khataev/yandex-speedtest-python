@@ -42,6 +42,7 @@ class TuiUI:
             return
 
         self.update_next_render_at()
+        # TODO: Прочитано / Загружено
         frame = (
             f"{self._generate_progress_bar(percentage)}    "
             f"Прочитано: {bytes_read / MEGA_BYTES:0.2f} МБ, "

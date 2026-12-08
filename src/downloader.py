@@ -244,6 +244,13 @@ class MultipartParams(NamedTuple):
     def body(self) -> bytes:
         return self.prefix + self.payload + self.suffix
 
+    def iter_chunks(self, chunk_size: int):
+        yield self.prefix
+        data = memoryview(self.payload)
+        for offset in range(0, len(data), chunk_size):
+            yield data[offset : offset + chunk_size]
+        yield self.suffix
+
 
 class UploadController:
     """Управляет размером посылаемых запросов"""
@@ -452,11 +459,17 @@ class SimpleUploader:
                 connection.request(
                     "POST",
                     target,
-                    body=params.body(),
                     headers={
                         "Content-Type": f"multipart/form-data; boundary={params.boundary}"
                     },
                 )
+                
+                for chunk in params.iter_chunks(CHUNK_SIZE):
+                    if not stop.is_set():
+                        connection.send(chunk)
+                    else:
+                        return
+                
                 with connection.getresponse() as response:
                     if response.status != 200:
                         raise ServerResponseError(
@@ -514,35 +527,117 @@ class SSEUploader:
 
         sse_ready = Event()
         stop = Event()
+        final_frame: FinalFrame | None = None
 
         uploader = cls(probes[0]["statsUrl"], probes[0]["postUrl"], ui)
-        progress_counter = ProgressCounter()
+        counter = ProgressCounter()
 
         with ThreadPoolExecutor(max_workers=100) as pool:
             try:
                 workers = [
-                    pool.submit(
-                        uploader.establish_sse, progress_counter, sse_ready, stop
-                    ),
+                    pool.submit(uploader.establish_sse, counter, sse_ready, stop),
                     pool.submit(uploader.upload, sse_ready, stop),
                 ]
 
-                for worker in workers:
-                    if worker.done():
-                        worker.result()
-                        workers.remove(worker)
+                NEW_WORKER_MARGIN = 1.05
+                UI_UPDATE_INTERVAL_S = 0.1
+                SPEED_EVAL_INTERVAL_S = 1.2
+                CONTROLLER_TICK_INTERVAL_S = 0.25
+                start_at = time.perf_counter()
+                next_ui_at, next_sample_at, next_controller_tick_at = (
+                    start_at + UI_UPDATE_INTERVAL_S,
+                    start_at + SPEED_EVAL_INTERVAL_S,
+                    start_at + CONTROLLER_TICK_INTERVAL_S,
+                )
+                prev_bytes_read = 0
+                prev_measure_at = start_at
+                prev_instant_speed = 0.0
+                keep_spawn_workers = True
+
+                while workers:
+                    ui.set_debug_context("Workers", len(workers) - 1)
+
+                    for worker in tuple(workers):
+                        if worker.done():
+                            worker.result()
+                            workers.remove(worker)
 
                     if not workers:
                         break
+
+                    next_update_at = min(
+                        next_ui_at, next_sample_at, next_controller_tick_at
+                    )
+                    time.sleep(max(0.0, next_update_at - time.perf_counter()))
+                    snap = counter.snapshot()
+                    now, first_byte_at, bytes_read, progress = (
+                        snap.now,
+                        snap.first_byte_at,
+                        snap.bytes_read,
+                        snap.progress,
+                    )
+
+                    if progress == 100:
+                        assert first_byte_at is not None, (
+                            "Замер не может завершиться до получения данных"
+                        )
+
+                        final_frame = FinalFrame(
+                            bytes_read=bytes_read,
+                            speed=calculate_bits_per_second(
+                                bytes_read, now - first_byte_at
+                            ),
+                        )
+                        stop.set()
+                        break
+
+                    if first_byte_at and now >= next_ui_at:
+                        avg_speed = calculate_bits_per_second(
+                            bytes_read, now - first_byte_at
+                        )
+                        ui.report_progress(
+                            progress,
+                            bytes_read,
+                            avg_speed,
+                            sum(worker.running() for worker in workers),
+                        )
+                        next_ui_at = now + UI_UPDATE_INTERVAL_S
+
+                    if now >= next_sample_at:
+                        instant_speed = calculate_bits_per_second(
+                            bytes_read - prev_bytes_read, now - prev_measure_at
+                        )
+
+                        if (
+                            keep_spawn_workers
+                            and instant_speed > NEW_WORKER_MARGIN * prev_instant_speed
+                        ):
+                            pass
+                            # workers.append(pool.submit(uploader.upload, stop))
+                        else:
+                            keep_spawn_workers = False
+
+                        prev_bytes_read, prev_measure_at, prev_instant_speed = (
+                            bytes_read,
+                            now,
+                            instant_speed,
+                        )
+                        next_sample_at = now + SPEED_EVAL_INTERVAL_S
+
+                    if now >= next_controller_tick_at:
+                        # controller.tick()
+                        next_controller_tick_at = now + CONTROLLER_TICK_INTERVAL_S
 
                 for worker in workers:
                     worker.result()
 
             finally:
-                print(
-                    f"Total bytes from stats: {progress_counter.snapshot().bytes_read}"
-                )
                 stop.set()
+
+        if final_frame is not None:
+            ui.report_progress(
+                100, final_frame.bytes_read, final_frame.speed, 0, force=True
+            )
 
     def establish_sse(
         self, progress_counter: ProgressCounter, sse_ready: Event, stop: Event
@@ -585,8 +680,9 @@ class SSEUploader:
                         progress_counter.increment_bytes(bytes_count)
                         last_stats_received_at = time.perf_counter()
 
-            print(
-                f"SSE was opened for: {time.perf_counter() - started_at:0.2f}s, last_stats_received after: {last_stats_received_at - started_at:0.2f}"
+            self._ui.set_debug_context(
+                "SSE stats",
+                f"SSE was opened for: {time.perf_counter() - started_at:0.2f}s, last_stats_received after: {last_stats_received_at - started_at:0.2f}",
             )
 
     def upload(self, sse_ready: Event, stop: Event) -> None:
@@ -611,25 +707,33 @@ class SSEUploader:
             timeout=CONNECTION_TIMEOUT,
         )
 
-        params = self._generate_multipart_params(50 * 1024 * 1024)
-        started_at = time.perf_counter()
-        connection.request(
-            "POST",
-            target,
-            body=params.body(),
-            headers={
-                "Content-Type": f"multipart/form-data; boundary={params.boundary}"
-            },
-        )
-
-        with connection.getresponse() as response:
-            if response.status != 200:
-                raise ServerResponseError(
-                    f"HTTP {response.status} {response.reason}, ожидался 200 ОК"
+        try:
+            while not stop.is_set():
+                params = self._generate_multipart_params(50 * 1024 * 1024)
+                connection.request(
+                    "POST",
+                    target,
+                    headers={
+                        "Content-Type": f"multipart/form-data; boundary={params.boundary}",
+                        "Content-Length": len(params.body())
+                    },
                 )
 
-            response.read()
-            print(f"POST took: {time.perf_counter() - started_at:0.2f}s")
+                for chunk in params.iter_chunks(CHUNK_SIZE):
+                    if not stop.is_set():
+                        connection.send(chunk)
+                    else:
+                        return
+
+                with connection.getresponse() as response:
+                    if response.status != 200:
+                        raise ServerResponseError(
+                            f"HTTP {response.status} {response.reason}, ожидался 200 ОК"
+                        )
+
+                    response.read()
+        finally:
+            connection.close()
 
     def _generate_multipart_params(self, size: int) -> MultipartParams:
         payload = os.urandom(size)
