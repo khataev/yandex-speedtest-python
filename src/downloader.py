@@ -1,3 +1,4 @@
+import json
 import time
 from concurrent.futures import ThreadPoolExecutor
 from http.client import HTTPSConnection
@@ -5,7 +6,7 @@ from threading import Event, Lock
 from typing import NamedTuple
 from urllib.parse import urlsplit
 
-from config_client import Probe, YandexConfig
+from config_client import DownloadProbe, UploadProbe, YandexConfig
 from consts import CHUNK_SIZE, CONNECTION_TIMEOUT
 from formulas import calculate_bits_per_second
 from interfaces import UI
@@ -70,7 +71,7 @@ class Downloader:
         self._ui = ui
 
     @staticmethod
-    def select_probes(config: YandexConfig) -> list[Probe]:
+    def select_probes(config: YandexConfig) -> list[DownloadProbe]:
         probes = [probe for probe in config["download"]["probes"] if probe["url"]]
         preferred = [
             probe for probe in probes if urlsplit(probe["url"]).path.endswith("/50mb")
@@ -186,8 +187,8 @@ class Downloader:
             )
 
     def download(self, stop: Event) -> None:
-        if self._parsed_url.scheme not in ["http", "https"]:
-            raise ValueError("Ссылка должна быть HTTP или HTTPS")
+        if self._parsed_url.scheme not in ["https"]:
+            raise ValueError("Ссылка должна быть HTTPS")
 
         if self._parsed_url.hostname is None:
             raise ValueError("В ссылке должен быть указан хост")
@@ -307,7 +308,7 @@ class SimpleUploader:
         self._controller = controller
 
     @staticmethod
-    def select_probes(config: YandexConfig) -> list[Probe]:
+    def select_probes(config: YandexConfig) -> list[UploadProbe]:
         probes = (probe for probe in config["upload"]["probes"] if probe["url"])
         return sorted(probes, key=lambda probe: bool(probe.get("timeout")))
 
@@ -429,8 +430,8 @@ class SimpleUploader:
             )
 
     def upload(self, stop: Event) -> None:
-        if self._parsed_url.scheme not in ["http", "https"]:
-            raise ValueError("Ссылка должна быть HTTP или HTTPS")
+        if self._parsed_url.scheme not in ["https"]:
+            raise ValueError("Ссылка должна быть HTTPS")
 
         if self._parsed_url.hostname is None:
             raise ValueError("В ссылке должен быть указан хост")
@@ -491,5 +492,157 @@ class SimpleUploader:
             return params
 
 
-class SseUploader:
-    pass
+class SSEUploader:
+    def __init__(self, stats_url: str, post_url: str, ui: UI):
+        self._parsed_post_url = urlsplit(post_url)
+        self._parsed_stats_url = urlsplit(stats_url)
+        self._ui = ui
+
+    @staticmethod
+    def select_probes(config: YandexConfig) -> list[UploadProbe]:
+        return [
+            probe
+            for probe in config["upload"]["probes"]
+            if probe["postUrl"] and probe["statsUrl"] and not probe.get("timeout")
+        ]
+
+    @classmethod
+    def run(cls, config: YandexConfig, ui: UI) -> None:
+        probes = cls.select_probes(config)
+        if not probes:
+            raise ValueError("Сервер для отправки данных не найден")
+
+        sse_ready = Event()
+        stop = Event()
+
+        uploader = cls(probes[0]["statsUrl"], probes[0]["postUrl"], ui)
+        progress_counter = ProgressCounter()
+
+        with ThreadPoolExecutor(max_workers=100) as pool:
+            try:
+                workers = [
+                    pool.submit(
+                        uploader.establish_sse, progress_counter, sse_ready, stop
+                    ),
+                    pool.submit(uploader.upload, sse_ready, stop),
+                ]
+
+                for worker in workers:
+                    if worker.done():
+                        worker.result()
+                        workers.remove(worker)
+
+                    if not workers:
+                        break
+
+                for worker in workers:
+                    worker.result()
+
+            finally:
+                print(
+                    f"Total bytes from stats: {progress_counter.snapshot().bytes_read}"
+                )
+                stop.set()
+
+    def establish_sse(
+        self, progress_counter: ProgressCounter, sse_ready: Event, stop: Event
+    ) -> None:
+        # extract validation
+        if self._parsed_stats_url.scheme not in ["https"]:
+            raise ValueError("Ссылка должна быть HTTPS")
+
+        if self._parsed_stats_url.hostname is None:
+            raise ValueError("В ссылке должен быть указан хост")
+
+        target = self._parsed_stats_url.path or "/"
+        if self._parsed_stats_url.query:
+            target += f"?{self._parsed_stats_url.query}"
+
+        connection = HTTPSConnection(
+            self._parsed_stats_url.hostname,
+            self._parsed_stats_url.port,
+            timeout=CONNECTION_TIMEOUT,
+        )
+        connection.request("GET", target, headers={"Accept": "text/event-stream"})
+
+        with connection.getresponse() as response:
+            if response.status != 200:
+                raise ServerResponseError(
+                    f"HTTP {response.status} {response.reason}, ожидался 200 ОК"
+                )
+
+            sse_ready.set()
+            started_at = time.perf_counter()
+            last_stats_received_at = started_at
+            while not stop.is_set():
+                line = response.readline()
+                if not line:
+                    break
+
+                if line.startswith(b"data:"):
+                    stats = json.loads(line[5:])
+                    if stats["k"] == "u" and (bytes_count := int(stats["b"])) > 0:
+                        progress_counter.increment_bytes(bytes_count)
+                        last_stats_received_at = time.perf_counter()
+
+            print(
+                f"SSE was opened for: {time.perf_counter() - started_at:0.2f}s, last_stats_received after: {last_stats_received_at - started_at:0.2f}"
+            )
+
+    def upload(self, sse_ready: Event, stop: Event) -> None:
+        SSE_STREAM_CHECK_INTERVAL_S = 0.1
+
+        while not stop.is_set() and not sse_ready.is_set():
+            time.sleep(SSE_STREAM_CHECK_INTERVAL_S)
+
+        if self._parsed_post_url.scheme not in ["https"]:
+            raise ValueError("Ссылка должна быть HTTPS")
+
+        if self._parsed_post_url.hostname is None:
+            raise ValueError("В ссылке должен быть указан хост")
+
+        target = self._parsed_post_url.path or "/"
+        if self._parsed_post_url.query:
+            target += f"?{self._parsed_post_url.query}"
+
+        connection = HTTPSConnection(
+            self._parsed_post_url.hostname,
+            self._parsed_post_url.port,
+            timeout=CONNECTION_TIMEOUT,
+        )
+
+        params = self._generate_multipart_params(50 * 1024 * 1024)
+        started_at = time.perf_counter()
+        connection.request(
+            "POST",
+            target,
+            body=params.body(),
+            headers={
+                "Content-Type": f"multipart/form-data; boundary={params.boundary}"
+            },
+        )
+
+        with connection.getresponse() as response:
+            if response.status != 200:
+                raise ServerResponseError(
+                    f"HTTP {response.status} {response.reason}, ожидался 200 ОК"
+                )
+
+            response.read()
+            print(f"POST took: {time.perf_counter() - started_at:0.2f}s")
+
+    def _generate_multipart_params(self, size: int) -> MultipartParams:
+        payload = os.urandom(size)
+        boundary = uuid4().hex
+        prefix = (
+            f"--{boundary}\r\n"
+            'Content-Disposition: form-data; name="data"; filename="blob"\r\n'
+            "Content-Type: application/octet-stream\r\n"
+            "\r\n"
+        ).encode("ascii")
+        suffix = f"\r\n--{boundary}--\r\n".encode("ascii")
+        params = MultipartParams(
+            boundary=boundary, payload=payload, prefix=prefix, suffix=suffix
+        )
+
+        return params

@@ -1,0 +1,117 @@
+{
+  "mid": "rjwcli7ryi1l0wo0x1795702297",
+  "lid": [
+    "267",
+    "177",
+    "268"
+  ],
+  "latency": {
+    "probes": [
+      {
+        "url": "https://cloudcdn-m9-3.cdn.yandex.net/cdnrphoszsa2sp7ilm7a/ping?mid=rjwcli7ryi1l0wo0x1795702297&lid=267",
+        "fallbackUrl": "https://cdnrrtcrwqtgkafu6ulm.svc.cdn.yandex.net/ping?mid=rjwcli7ryi1l0wo0x1795702297"
+      },
+      {
+        "url": "https://cloudcdn-mar-59.cdn.yandex.net/cdnrphoszsa2sp7ilm7a/ping?mid=rjwcli7ryi1l0wo0x1795702297&lid=177",
+        "fallbackUrl": "https://cdnrrtcrwqtgkafu6ulm.svc.cdn.yandex.net/ping?mid=rjwcli7ryi1l0wo0x1795702297"
+      },
+      {
+        "url": "https://cloudcdn-spbmiran-26.cdn.yandex.net/cdnrphoszsa2sp7ilm7a/ping?mid=rjwcli7ryi1l0wo0x1795702297&lid=268",
+        "fallbackUrl": "https://cdnrrtcrwqtgkafu6ulm.svc.cdn.yandex.net/ping?mid=rjwcli7ryi1l0wo0x1795702297"
+      }
+    ]
+  },
+  "download": {
+    "probes": [
+      {
+        "url": "https://cloudcdn-m9-3.cdn.yandex.net/cdnrphoszsa2sp7ilm7a/probes/50mb?lid=267&mid=rjwcli7ryi1l0wo0x1795702297",
+        "fallbackUrl": "https://cdnrrtcrwqtgkafu6ulm.svc.cdn.yandex.net/probes/50mb?mid=rjwcli7ryi1l0wo0x1795702297"
+      },
+      {
+        "url": "https://cloudcdn-m9-3.cdn.yandex.net/cdnrphoszsa2sp7ilm7a/probes/100kb?lid=267&mid=rjwcli7ryi1l0wo0x1795702297&timeout=100",
+        "fallbackUrl": "https://cdnrrtcrwqtgkafu6ulm.svc.cdn.yandex.net/probes/100kb?mid=rjwcli7ryi1l0wo0x1795702297&timeout=100",
+        "timeout": 100
+      },
+      {
+        "url": "https://cloudcdn-mar-59.cdn.yandex.net/cdnrphoszsa2sp7ilm7a/probes/50mb?lid=177&mid=rjwcli7ryi1l0wo0x1795702297",
+        "fallbackUrl": "https://cdnrrtcrwqtgkafu6ulm.svc.cdn.yandex.net/probes/50mb?mid=rjwcli7ryi1l0wo0x1795702297"
+      },
+      {
+        "url": "https://cloudcdn-mar-59.cdn.yandex.net/cdnrphoszsa2sp7ilm7a/probes/100kb?lid=177&mid=rjwcli7ryi1l0wo0x1795702297&timeout=100",
+        "fallbackUrl": "https://cdnrrtcrwqtgkafu6ulm.svc.cdn.yandex.net/probes/100kb?mid=rjwcli7ryi1l0wo0x1795702297&timeout=100",
+        "timeout": 100
+      },
+      {
+        "url": "https://cloudcdn-spbmiran-26.cdn.yandex.net/cdnrphoszsa2sp7ilm7a/probes/50mb?lid=268&mid=rjwcli7ryi1l0wo0x1795702297",
+        "fallbackUrl": "https://cdnrrtcrwqtgkafu6ulm.svc.cdn.yandex.net/probes/50mb?mid=rjwcli7ryi1l0wo0x1795702297"
+      },
+      {
+        "url": "https://cloudcdn-spbmiran-26.cdn.yandex.net/cdnrphoszsa2sp7ilm7a/probes/100kb?lid=268&mid=rjwcli7ryi1l0wo0x1795702297&timeout=100",
+        "fallbackUrl": "https://cdnrrtcrwqtgkafu6ulm.svc.cdn.yandex.net/probes/100kb?mid=rjwcli7ryi1l0wo0x1795702297&timeout=100",
+        "timeout": 100
+      }
+    ]
+  },
+  "upload": {
+    "probes": [
+      {
+        "size": 30720,
+        "url": "https://cloudcdn-m9-3.cdn.yandex.net/cdnrphoszsa2sp7ilm7a/upload?mid=rjwcli7ryi1l0wo0x1795702297&size=30720",
+        "websocketUrl": "wss://cloudcdn-m9-3.cdn.yandex.net/cdnrphoszsa2sp7ilm7a/upload-ws?mid=rjwcli7ryi1l0wo0x1795702297",
+        "postUrl": "https://cloudcdn-m9-3.cdn.yandex.net/cdnrphoszsa2sp7ilm7a/upload-http?type=upload&sid=pu5730l3kyqamcwh&mid=rjwcli7ryi1l0wo0x1795702297",
+        "statsUrl": "https://cloudcdn-m9-3.cdn.yandex.net/cdnrphoszsa2sp7ilm7a/upload-http?type=stats&sid=pu5730l3kyqamcwh&mid=rjwcli7ryi1l0wo0x1795702297",
+        "fallbackUrl": "https://cdnrrtcrwqtgkafu6ulm.svc.cdn.yandex.net/upload?mid=rjwcli7ryi1l0wo0x1795702297&size=30720",
+        "fallbackWebsocketUrl": "wss://cdnrrtcrwqtgkafu6ulm.svc.cdn.yandex.net/upload-ws?mid=rjwcli7ryi1l0wo0x1795702297"
+      },
+      {
+        "size": 10240,
+        "url": "https://cloudcdn-m9-3.cdn.yandex.net/cdnrphoszsa2sp7ilm7a/upload?mid=rjwcli7ryi1l0wo0x1795702297&size=10240&timeout=100",
+        "websocketUrl": "wss://cloudcdn-m9-3.cdn.yandex.net/cdnrphoszsa2sp7ilm7a/upload-ws?mid=rjwcli7ryi1l0wo0x1795702297",
+        "postUrl": "https://cloudcdn-m9-3.cdn.yandex.net/cdnrphoszsa2sp7ilm7a/upload-http?type=upload&sid=trexmtx001gfyiii&mid=rjwcli7ryi1l0wo0x1795702297",
+        "statsUrl": "https://cloudcdn-m9-3.cdn.yandex.net/cdnrphoszsa2sp7ilm7a/upload-http?type=stats&sid=trexmtx001gfyiii&mid=rjwcli7ryi1l0wo0x1795702297",
+        "fallbackUrl": "https://cdnrrtcrwqtgkafu6ulm.svc.cdn.yandex.net/upload?mid=rjwcli7ryi1l0wo0x1795702297&size=10240&timeout=100",
+        "fallbackWebsocketUrl": "wss://cdnrrtcrwqtgkafu6ulm.svc.cdn.yandex.net/upload-ws?mid=rjwcli7ryi1l0wo0x1795702297",
+        "timeout": 100
+      },
+      {
+        "size": 30720,
+        "url": "https://cloudcdn-mar-59.cdn.yandex.net/cdnrphoszsa2sp7ilm7a/upload?mid=rjwcli7ryi1l0wo0x1795702297&size=30720",
+        "websocketUrl": "wss://cloudcdn-mar-59.cdn.yandex.net/cdnrphoszsa2sp7ilm7a/upload-ws?mid=rjwcli7ryi1l0wo0x1795702297",
+        "postUrl": "https://cloudcdn-mar-59.cdn.yandex.net/cdnrphoszsa2sp7ilm7a/upload-http?type=upload&sid=m57mto4y41k45wvv&mid=rjwcli7ryi1l0wo0x1795702297",
+        "statsUrl": "https://cloudcdn-mar-59.cdn.yandex.net/cdnrphoszsa2sp7ilm7a/upload-http?type=stats&sid=m57mto4y41k45wvv&mid=rjwcli7ryi1l0wo0x1795702297",
+        "fallbackUrl": "https://cdnrrtcrwqtgkafu6ulm.svc.cdn.yandex.net/upload?mid=rjwcli7ryi1l0wo0x1795702297&size=30720",
+        "fallbackWebsocketUrl": "wss://cdnrrtcrwqtgkafu6ulm.svc.cdn.yandex.net/upload-ws?mid=rjwcli7ryi1l0wo0x1795702297"
+      },
+      {
+        "size": 10240,
+        "url": "https://cloudcdn-mar-59.cdn.yandex.net/cdnrphoszsa2sp7ilm7a/upload?mid=rjwcli7ryi1l0wo0x1795702297&size=10240&timeout=100",
+        "websocketUrl": "wss://cloudcdn-mar-59.cdn.yandex.net/cdnrphoszsa2sp7ilm7a/upload-ws?mid=rjwcli7ryi1l0wo0x1795702297",
+        "postUrl": "https://cloudcdn-mar-59.cdn.yandex.net/cdnrphoszsa2sp7ilm7a/upload-http?type=upload&sid=iq87igifnphrky3q&mid=rjwcli7ryi1l0wo0x1795702297",
+        "statsUrl": "https://cloudcdn-mar-59.cdn.yandex.net/cdnrphoszsa2sp7ilm7a/upload-http?type=stats&sid=iq87igifnphrky3q&mid=rjwcli7ryi1l0wo0x1795702297",
+        "fallbackUrl": "https://cdnrrtcrwqtgkafu6ulm.svc.cdn.yandex.net/upload?mid=rjwcli7ryi1l0wo0x1795702297&size=10240&timeout=100",
+        "fallbackWebsocketUrl": "wss://cdnrrtcrwqtgkafu6ulm.svc.cdn.yandex.net/upload-ws?mid=rjwcli7ryi1l0wo0x1795702297",
+        "timeout": 100
+      },
+      {
+        "size": 30720,
+        "url": "https://cloudcdn-spbmiran-26.cdn.yandex.net/cdnrphoszsa2sp7ilm7a/upload?mid=rjwcli7ryi1l0wo0x1795702297&size=30720",
+        "websocketUrl": "wss://cloudcdn-spbmiran-26.cdn.yandex.net/cdnrphoszsa2sp7ilm7a/upload-ws?mid=rjwcli7ryi1l0wo0x1795702297",
+        "postUrl": "https://cloudcdn-spbmiran-26.cdn.yandex.net/cdnrphoszsa2sp7ilm7a/upload-http?type=upload&sid=xm7b2vsx1rfg300l&mid=rjwcli7ryi1l0wo0x1795702297",
+        "statsUrl": "https://cloudcdn-spbmiran-26.cdn.yandex.net/cdnrphoszsa2sp7ilm7a/upload-http?type=stats&sid=xm7b2vsx1rfg300l&mid=rjwcli7ryi1l0wo0x1795702297",
+        "fallbackUrl": "https://cdnrrtcrwqtgkafu6ulm.svc.cdn.yandex.net/upload?mid=rjwcli7ryi1l0wo0x1795702297&size=30720",
+        "fallbackWebsocketUrl": "wss://cdnrrtcrwqtgkafu6ulm.svc.cdn.yandex.net/upload-ws?mid=rjwcli7ryi1l0wo0x1795702297"
+      },
+      {
+        "size": 10240,
+        "url": "https://cloudcdn-spbmiran-26.cdn.yandex.net/cdnrphoszsa2sp7ilm7a/upload?mid=rjwcli7ryi1l0wo0x1795702297&size=10240&timeout=100",
+        "websocketUrl": "wss://cloudcdn-spbmiran-26.cdn.yandex.net/cdnrphoszsa2sp7ilm7a/upload-ws?mid=rjwcli7ryi1l0wo0x1795702297",
+        "postUrl": "https://cloudcdn-spbmiran-26.cdn.yandex.net/cdnrphoszsa2sp7ilm7a/upload-http?type=upload&sid=qo1a8lo0nkephoxy&mid=rjwcli7ryi1l0wo0x1795702297",
+        "statsUrl": "https://cloudcdn-spbmiran-26.cdn.yandex.net/cdnrphoszsa2sp7ilm7a/upload-http?type=stats&sid=qo1a8lo0nkephoxy&mid=rjwcli7ryi1l0wo0x1795702297",
+        "fallbackUrl": "https://cdnrrtcrwqtgkafu6ulm.svc.cdn.yandex.net/upload?mid=rjwcli7ryi1l0wo0x1795702297&size=10240&timeout=100",
+        "fallbackWebsocketUrl": "wss://cdnrrtcrwqtgkafu6ulm.svc.cdn.yandex.net/upload-ws?mid=rjwcli7ryi1l0wo0x1795702297",
+        "timeout": 100
+      }
+    ]
+  },
+  "perfLog": "https://strm.yandex.ru/perf"
+}

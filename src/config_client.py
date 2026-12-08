@@ -5,18 +5,25 @@ from urllib.request import urlopen
 from pydantic import TypeAdapter, ValidationError
 
 
-class Probe(TypedDict):
+class DownloadProbe(TypedDict):
     url: str
     timeout: NotRequired[int]
 
 
-class ProbesConfig(TypedDict):
-    probes: list[Probe]
+class UploadProbe(TypedDict):
+    url: str
+    postUrl: str
+    statsUrl: str
+    timeout: NotRequired[int]
+
+
+class ProbesConfig[ProbeType](TypedDict):
+    probes: list[ProbeType]
 
 
 class YandexConfig(TypedDict):
-    download: ProbesConfig
-    upload: ProbesConfig
+    download: ProbesConfig[DownloadProbe]
+    upload: ProbesConfig[UploadProbe]
 
 
 class ConfigLoadError(RuntimeError):
