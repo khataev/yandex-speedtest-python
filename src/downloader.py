@@ -257,7 +257,7 @@ class MultipartParams(NamedTuple):
         yield self.suffix
 
 
-class UploadController:
+class SimpleUploadController:
     """Управляет размером посылаемых запросов"""
 
     PERIOD_DURATION = 1.2
@@ -311,7 +311,7 @@ class SimpleUploader:
 
     # TODO: use requests lib?
     def __init__(
-        self, url: str, counter: ProgressCounter, ui: UI, controller: UploadController
+        self, url: str, counter: ProgressCounter, ui: UI, controller: SimpleUploadController
     ):
         self._parsed_url = urlsplit(url)
         self._counter = counter
@@ -331,7 +331,7 @@ class SimpleUploader:
             raise ValueError("Сервер для отправки данных не найден")
 
         counter = ProgressCounter()
-        controller = UploadController(counter, ui)
+        controller = SimpleUploadController(counter, ui)
         uploader = cls(probes[0]["url"], counter, ui, controller)
 
         stop = Event()
@@ -342,6 +342,7 @@ class SimpleUploader:
             try:
                 workers = [pool.submit(uploader.upload, stop)]
 
+                # Sync calculation logic with SSE uploader
                 NEW_WORKER_MARGIN = 1.05
                 UI_UPDATE_INTERVAL_S = 0.1
                 SPEED_EVAL_INTERVAL_S = 1.2
