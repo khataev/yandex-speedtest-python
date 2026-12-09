@@ -1,6 +1,6 @@
-from collections.abc import Iterator
 import json
 import time
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 from http.client import HTTPException, HTTPSConnection
@@ -602,16 +602,17 @@ class SSEUploader:
                         stop.set()
                         break
 
-                    if first_byte_at and now >= next_ui_at:
-                        avg_speed = calculate_bits_per_second(
-                            bytes_read, now - first_byte_at
-                        )
-                        ui.report_progress(
-                            progress,
-                            bytes_read,
-                            avg_speed,
-                            sum(worker.running() for worker in workers),
-                        )
+                    if now >= next_ui_at:
+                        if first_byte_at:
+                            avg_speed = calculate_bits_per_second(
+                                bytes_read, now - first_byte_at
+                            )
+                            ui.report_progress(
+                                progress,
+                                bytes_read,
+                                avg_speed,
+                                sum(worker.running() for worker in workers),
+                            )
                         next_ui_at = now + UI_UPDATE_INTERVAL_S
 
                     if next_sample_at is None:
