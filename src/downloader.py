@@ -1,3 +1,4 @@
+from collections.abc import Iterator
 import json
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -248,7 +249,7 @@ class MultipartParams(NamedTuple):
     def body(self) -> bytes:
         return self.prefix + self.payload + self.suffix
 
-    def iter_chunks(self, chunk_size: int):
+    def iter_chunks(self, chunk_size: int) -> Iterator[bytes | memoryview]:
         yield self.prefix
         data = memoryview(self.payload)
         for offset in range(0, len(data), chunk_size):
@@ -549,13 +550,13 @@ class SSEUploader:
                 SPEED_EVAL_INTERVAL_S = 1.2
                 CONTROLLER_TICK_INTERVAL_S = 0.25
                 start_at = time.perf_counter()
-                next_ui_at, next_sample_at, next_controller_tick_at = (
+                next_ui_at, next_controller_tick_at = (
                     start_at + UI_UPDATE_INTERVAL_S,
-                    start_at + SPEED_EVAL_INTERVAL_S,
                     start_at + CONTROLLER_TICK_INTERVAL_S,
                 )
-                prev_bytes_read = 0
-                prev_measure_at = start_at
+                next_sample_at: float | None = None
+                prev_bytes_read: int | None = None
+                prev_measure_at: float | None = None
                 prev_instant_speed = 0.0
                 keep_spawn_workers = True
 
@@ -574,9 +575,10 @@ class SSEUploader:
                     if not workers:
                         break
 
-                    next_update_at = min(
-                        next_ui_at, next_sample_at, next_controller_tick_at
-                    )
+                    next_update_at = min(next_ui_at, next_controller_tick_at)
+                    if keep_spawn_workers and next_sample_at:
+                        next_update_at = min(next_update_at, next_sample_at)
+
                     time.sleep(max(0.0, next_update_at - time.perf_counter()))
                     snap = counter.snapshot()
                     now, first_byte_at, bytes_read, progress = (
@@ -612,25 +614,41 @@ class SSEUploader:
                         )
                         next_ui_at = now + UI_UPDATE_INTERVAL_S
 
-                    if now >= next_sample_at:
-                        instant_speed = calculate_bits_per_second(
-                            bytes_read - prev_bytes_read, now - prev_measure_at
-                        )
+                    if next_sample_at is None:
+                        if first_byte_at is not None:
+                            next_sample_at = now + SPEED_EVAL_INTERVAL_S
+                            prev_bytes_read = bytes_read
+                            prev_measure_at = now
+                    else:
+                        if prev_bytes_read is None or prev_measure_at is None:
+                            continue
 
-                        if (
-                            keep_spawn_workers
-                            and instant_speed > NEW_WORKER_MARGIN * prev_instant_speed
-                        ):
-                            workers.append(pool.submit(uploader.upload, sse_ready, stop))
-                        else:
-                            keep_spawn_workers = False
+                        if now >= next_sample_at:
+                            next_sample_at = now + SPEED_EVAL_INTERVAL_S
+                            # Skip if no new bytes sent
+                            if bytes_read == prev_bytes_read:
+                                continue
 
-                        prev_bytes_read, prev_measure_at, prev_instant_speed = (
-                            bytes_read,
-                            now,
-                            instant_speed,
-                        )
-                        next_sample_at = now + SPEED_EVAL_INTERVAL_S
+                            instant_speed = calculate_bits_per_second(
+                                bytes_read - prev_bytes_read, now - prev_measure_at
+                            )
+
+                            if (
+                                keep_spawn_workers
+                                and instant_speed
+                                > NEW_WORKER_MARGIN * prev_instant_speed
+                            ):
+                                workers.append(
+                                    pool.submit(uploader.upload, sse_ready, stop)
+                                )
+                            else:
+                                keep_spawn_workers = False
+
+                            prev_bytes_read, prev_measure_at, prev_instant_speed = (
+                                bytes_read,
+                                now,
+                                instant_speed,
+                            )
 
                     if now >= next_controller_tick_at:
                         # controller.tick()
