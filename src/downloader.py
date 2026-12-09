@@ -1,7 +1,9 @@
 import json
 import time
 from concurrent.futures import ThreadPoolExecutor
-from http.client import HTTPSConnection
+from contextlib import suppress
+from http.client import HTTPException, HTTPSConnection
+from socket import SHUT_RDWR, socket
 from threading import Event, Lock
 from typing import NamedTuple
 from urllib.parse import urlsplit
@@ -111,6 +113,8 @@ class Downloader:
                 keep_spawn_workers = True
 
                 while workers:
+                    ui.set_debug_context("Workers", len(workers))
+
                     for worker in tuple(workers):
                         if worker.done():
                             worker.result()
@@ -463,13 +467,13 @@ class SimpleUploader:
                         "Content-Type": f"multipart/form-data; boundary={params.boundary}"
                     },
                 )
-                
+
                 for chunk in params.iter_chunks(CHUNK_SIZE):
                     if not stop.is_set():
                         connection.send(chunk)
                     else:
                         return
-                
+
                 with connection.getresponse() as response:
                     if response.status != 200:
                         raise ServerResponseError(
@@ -510,6 +514,7 @@ class SSEUploader:
         self._parsed_post_url = urlsplit(post_url)
         self._parsed_stats_url = urlsplit(stats_url)
         self._ui = ui
+        self._stats_socket: socket | None = None
 
     @staticmethod
     def select_probes(config: YandexConfig) -> list[UploadProbe]:
@@ -534,10 +539,10 @@ class SSEUploader:
 
         with ThreadPoolExecutor(max_workers=100) as pool:
             try:
-                workers = [
-                    pool.submit(uploader.establish_sse, counter, sse_ready, stop),
-                    pool.submit(uploader.upload, sse_ready, stop),
-                ]
+                sse_worker = pool.submit(
+                    uploader.establish_sse, counter, sse_ready, stop
+                )
+                workers = [sse_worker, pool.submit(uploader.upload, sse_ready, stop)]
 
                 NEW_WORKER_MARGIN = 1.05
                 UI_UPDATE_INTERVAL_S = 0.1
@@ -560,6 +565,10 @@ class SSEUploader:
                     for worker in tuple(workers):
                         if worker.done():
                             worker.result()
+                            if worker is sse_worker:
+                                raise ServerResponseError(
+                                    "Поток статистики завершился до конца замера"
+                                )
                             workers.remove(worker)
 
                     if not workers:
@@ -628,16 +637,23 @@ class SSEUploader:
                         # controller.tick()
                         next_controller_tick_at = now + CONTROLLER_TICK_INTERVAL_S
 
-                for worker in workers:
-                    worker.result()
-
             finally:
                 stop.set()
+                uploader._interrupt_stats_read()
+
+            for worker in workers:
+                worker.result()
 
         if final_frame is not None:
             ui.report_progress(
                 100, final_frame.bytes_read, final_frame.speed, 0, force=True
             )
+
+    def _interrupt_stats_read(self) -> None:
+        if self._stats_socket is not None:
+            # Unblock readline() even if the server has stopped sending events.
+            with suppress(OSError):
+                self._stats_socket.shutdown(SHUT_RDWR)
 
     def establish_sse(
         self, progress_counter: ProgressCounter, sse_ready: Event, stop: Event
@@ -658,38 +674,56 @@ class SSEUploader:
             self._parsed_stats_url.port,
             timeout=CONNECTION_TIMEOUT,
         )
-        connection.request("GET", target, headers={"Accept": "text/event-stream"})
+        try:
+            if stop.is_set():
+                return
+            connection.connect()
+            self._stats_socket = connection.sock
+            if stop.is_set():
+                return
+            connection.request("GET", target, headers={"Accept": "text/event-stream"})
 
-        with connection.getresponse() as response:
-            if response.status != 200:
-                raise ServerResponseError(
-                    f"HTTP {response.status} {response.reason}, ожидался 200 ОК"
-                )
+            with connection.getresponse() as response:
+                if response.status != 200:
+                    raise ServerResponseError(
+                        f"HTTP {response.status} {response.reason}, ожидался 200 ОК"
+                    )
 
-            sse_ready.set()
-            started_at = time.perf_counter()
-            last_stats_received_at = started_at
-            while not stop.is_set():
-                line = response.readline()
-                if not line:
-                    break
+                sse_ready.set()
+                started_at = time.perf_counter()
+                last_stats_received_at = started_at
+                try:
+                    while not stop.is_set():
+                        line = response.readline()
+                        if not line or stop.is_set():
+                            break
 
-                if line.startswith(b"data:"):
-                    stats = json.loads(line[5:])
-                    if stats["k"] == "u" and (bytes_count := int(stats["b"])) > 0:
-                        progress_counter.increment_bytes(bytes_count)
-                        last_stats_received_at = time.perf_counter()
-
-            self._ui.set_debug_context(
-                "SSE stats",
-                f"SSE was opened for: {time.perf_counter() - started_at:0.2f}s, last_stats_received after: {last_stats_received_at - started_at:0.2f}",
-            )
+                        if line.startswith(b"data:"):
+                            stats = json.loads(line[5:])
+                            if (
+                                stats["k"] == "u"
+                                and (bytes_count := int(stats["b"])) > 0
+                            ):
+                                progress_counter.increment_bytes(bytes_count)
+                                last_stats_received_at = time.perf_counter()
+                finally:
+                    self._ui.set_debug_context(
+                        "SSE stats",
+                        f"SSE was opened for: {time.perf_counter() - started_at:0.2f}s, "
+                        f"last_stats_received after: {last_stats_received_at - started_at:0.2f}s",
+                    )
+        except OSError, HTTPException:
+            if not stop.is_set():
+                raise
+        finally:
+            connection.close()
 
     def upload(self, sse_ready: Event, stop: Event) -> None:
         SSE_STREAM_CHECK_INTERVAL_S = 0.1
 
-        while not stop.is_set() and not sse_ready.is_set():
-            time.sleep(SSE_STREAM_CHECK_INTERVAL_S)
+        while not sse_ready.is_set():
+            if stop.wait(SSE_STREAM_CHECK_INTERVAL_S):
+                return
 
         if self._parsed_post_url.scheme not in ["https"]:
             raise ValueError("Ссылка должна быть HTTPS")
@@ -715,7 +749,7 @@ class SSEUploader:
                     target,
                     headers={
                         "Content-Type": f"multipart/form-data; boundary={params.boundary}",
-                        "Content-Length": len(params.body())
+                        "Content-Length": len(params.body()),
                     },
                 )
 
