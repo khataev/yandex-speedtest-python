@@ -621,8 +621,7 @@ class SSEUploader:
                             keep_spawn_workers
                             and instant_speed > NEW_WORKER_MARGIN * prev_instant_speed
                         ):
-                            pass
-                            # workers.append(pool.submit(uploader.upload, stop))
+                            workers.append(pool.submit(uploader.upload, sse_ready, stop))
                         else:
                             keep_spawn_workers = False
 
