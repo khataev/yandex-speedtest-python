@@ -4,7 +4,7 @@ import time
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
-from http.client import HTTPException, HTTPSConnection
+from http.client import HTTPException
 from socket import SHUT_RDWR, socket
 from threading import Event, Lock
 from typing import NamedTuple
@@ -12,7 +12,8 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 from config_client import UploadProbe, YandexConfig
-from consts import CHUNK_SIZE, CONNECTION_TIMEOUT
+from connection_utils import ConnectionUtils
+from consts import CHUNK_SIZE
 from errors import ServerResponseError
 from formulas import calculate_bits_per_second
 from interfaces import UI
@@ -226,19 +227,8 @@ class SimpleUploader:
             )
 
     def upload(self, stop: Event) -> None:
-        if self._parsed_url.scheme not in ["https"]:
-            raise ValueError("Ссылка должна быть HTTPS")
-
-        if self._parsed_url.hostname is None:
-            raise ValueError("В ссылке должен быть указан хост")
-
-        connection = HTTPSConnection(
-            self._parsed_url.hostname, self._parsed_url.port, timeout=CONNECTION_TIMEOUT
-        )
-
-        target = self._parsed_url.path or "/"
-        if self._parsed_url.query:
-            target += f"?{self._parsed_url.query}"
+        connection = ConnectionUtils.create_connection(self._parsed_url)
+        target = ConnectionUtils.target_url(self._parsed_url)
 
         try:
             while not stop.is_set():
@@ -460,22 +450,9 @@ class SSEUploader:
     def establish_sse(
         self, progress_counter: ProgressCounter, sse_ready: Event, stop: Event
     ) -> None:
-        # extract validation
-        if self._parsed_stats_url.scheme not in ["https"]:
-            raise ValueError("Ссылка должна быть HTTPS")
+        connection = ConnectionUtils.create_connection(self._parsed_stats_url)
+        target = ConnectionUtils.target_url(self._parsed_stats_url)
 
-        if self._parsed_stats_url.hostname is None:
-            raise ValueError("В ссылке должен быть указан хост")
-
-        target = self._parsed_stats_url.path or "/"
-        if self._parsed_stats_url.query:
-            target += f"?{self._parsed_stats_url.query}"
-
-        connection = HTTPSConnection(
-            self._parsed_stats_url.hostname,
-            self._parsed_stats_url.port,
-            timeout=CONNECTION_TIMEOUT,
-        )
         try:
             if stop.is_set():
                 return
@@ -540,21 +517,8 @@ class SSEUploader:
             if stop.wait(SSE_STREAM_CHECK_INTERVAL_S):
                 return
 
-        if self._parsed_post_url.scheme not in ["https"]:
-            raise ValueError("Ссылка должна быть HTTPS")
-
-        if self._parsed_post_url.hostname is None:
-            raise ValueError("В ссылке должен быть указан хост")
-
-        target = self._parsed_post_url.path or "/"
-        if self._parsed_post_url.query:
-            target += f"?{self._parsed_post_url.query}"
-
-        connection = HTTPSConnection(
-            self._parsed_post_url.hostname,
-            self._parsed_post_url.port,
-            timeout=CONNECTION_TIMEOUT,
-        )
+        connection = ConnectionUtils.create_connection(self._parsed_post_url)
+        target = ConnectionUtils.target_url(self._parsed_post_url)
 
         try:
             while not stop.is_set():

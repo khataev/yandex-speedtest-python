@@ -1,11 +1,11 @@
 import time
 from concurrent.futures import ThreadPoolExecutor
-from http.client import HTTPSConnection
 from threading import Event
 from urllib.parse import urlsplit
 
 from config_client import DownloadProbe, YandexConfig
-from consts import CHUNK_SIZE, CONNECTION_TIMEOUT
+from connection_utils import ConnectionUtils
+from consts import CHUNK_SIZE
 from errors import ServerResponseError
 from formulas import calculate_bits_per_second
 from interfaces import UI
@@ -140,19 +140,8 @@ class Downloader:
             )
 
     def download(self, stop: Event) -> None:
-        if self._parsed_url.scheme not in ["https"]:
-            raise ValueError("Ссылка должна быть HTTPS")
-
-        if self._parsed_url.hostname is None:
-            raise ValueError("В ссылке должен быть указан хост")
-
-        connection = HTTPSConnection(
-            self._parsed_url.hostname, self._parsed_url.port, timeout=CONNECTION_TIMEOUT
-        )
-
-        target = self._parsed_url.path or "/"
-        if self._parsed_url.query:
-            target += f"?{self._parsed_url.query}"
+        connection = ConnectionUtils.create_connection(self._parsed_url)
+        target = ConnectionUtils.target_url(self._parsed_url)
 
         while not stop.is_set():
             try:
