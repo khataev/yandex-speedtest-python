@@ -1,9 +1,10 @@
 import argparse
 
 from config_client import YandexConfigClient
-from downloader import Downloader, SSEUploader
+from downloader import Downloader
 from interfaces import UI
 from tui_ui import TuiUI
+from uploaders import SSEUploader
 
 
 class SpeedTest:
