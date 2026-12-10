@@ -311,7 +311,11 @@ class SimpleUploader:
 
     # TODO: use requests lib?
     def __init__(
-        self, url: str, counter: ProgressCounter, ui: UI, controller: SimpleUploadController
+        self,
+        url: str,
+        counter: ProgressCounter,
+        ui: UI,
+        controller: SimpleUploadController,
     ):
         self._parsed_url = urlsplit(url)
         self._counter = counter
@@ -707,6 +711,10 @@ class SSEUploader:
                     raise ServerResponseError(
                         f"HTTP {response.status} {response.reason}, ожидался 200 ОК"
                     )
+                if not response.getheader("Content-Type", "").startswith(
+                    "text/event-stream"
+                ):
+                    raise ValueError("Статистика загрузки должна быть event stream")
 
                 sse_ready.set()
                 started_at = time.perf_counter()
@@ -717,12 +725,21 @@ class SSEUploader:
                         if not line or stop.is_set():
                             break
 
+                        # target line:
+                        # b'data: {"k":"u","b":508044,"i":50,"t":1796899245506}\n'
+                        # but could be as well just:
+                        # b'\n'
                         if line.startswith(b"data:"):
-                            stats = json.loads(line[5:])
-                            if (
-                                stats["k"] == "u"
-                                and (bytes_count := int(stats["b"])) > 0
-                            ):
+                            try:
+                                stats = json.loads(line[5:])
+                            except ValueError:
+                                continue
+
+                            if stats.get("k") != "u":
+                                continue
+
+                            bytes_count = stats.get("b")
+                            if type(bytes_count) is int and bytes_count > 0:
                                 progress_counter.increment_bytes(bytes_count)
                                 last_stats_received_at = time.perf_counter()
                 finally:
