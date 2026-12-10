@@ -64,7 +64,7 @@ class TuiUI:
         print(f"\n\n{GREEN}КОНЕЦ{RESET}")
 
     def report_error(self, error: Exception) -> None:
-        print(f"Ошибка: {error}", file=sys.stderr)
+        print(f"\n\nОшибка: {error}", file=sys.stderr)
 
     def _generate_progress_bar(self, percentage: float) -> str:
         filled_bars_length = int(percentage * self._PROGRESS_BAR_LENGTH / 100)

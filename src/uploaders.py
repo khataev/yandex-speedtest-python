@@ -36,6 +36,12 @@ class MultipartParams(NamedTuple):
             yield data[offset : offset + chunk_size]
         yield self.suffix
 
+class Uploader:
+    @staticmethod
+    def run(config: YandexConfig, ui: UI) -> None:
+        # TODO: add decision logic
+        SSEUploader.run(config, ui)
+
 
 class SimpleUploadController:
     """Управляет размером посылаемых запросов"""
@@ -239,7 +245,8 @@ class SimpleUploader:
                     "POST",
                     target,
                     headers={
-                        "Content-Type": f"multipart/form-data; boundary={params.boundary}"
+                        "Content-Type": f"multipart/form-data; boundary={params.boundary}",
+                        "Content-Length": len(params.body()),
                     },
                 )
 

@@ -4,7 +4,7 @@ from config_client import YandexConfigClient
 from downloader import Downloader
 from interfaces import UI
 from tui_ui import TuiUI
-from uploaders import SSEUploader
+from uploaders import Uploader
 
 
 class SpeedTest:
@@ -18,7 +18,7 @@ class SpeedTest:
         if test_download:
             Downloader.run(config, self._ui)
         if test_upload:
-            SSEUploader.run(config, self._ui)
+            Uploader.run(config, self._ui)
 
         self._ui.finish()
 
