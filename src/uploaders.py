@@ -76,11 +76,11 @@ class Uploader:
                 NEW_WORKER_MARGIN = 1.05
                 UI_UPDATE_INTERVAL_S = 0.1
                 SPEED_EVAL_INTERVAL_S = 1.2
-                CONTROLLER_TICK_INTERVAL_S = 0.25
+                SESSION_TICK_INTERVAL_S = 0.25
                 start_at = time.perf_counter()
-                next_ui_at, next_controller_tick_at = (
+                next_ui_at, next_session_tick_at = (
                     start_at + UI_UPDATE_INTERVAL_S,
-                    start_at + CONTROLLER_TICK_INTERVAL_S,
+                    start_at + SESSION_TICK_INTERVAL_S,
                 )
                 next_sample_at: float | None = None
                 prev_bytes_read: int | None = None
@@ -94,16 +94,12 @@ class Uploader:
                     for worker in tuple(workers):
                         if worker.done():
                             worker.result()
-                            # if worker is sse_worker:
-                            #     raise ServerResponseError(
-                            #         "Поток статистики завершился до конца замера"
-                            #     )
                             workers.remove(worker)
 
                     if not workers:
                         break
 
-                    next_update_at = min(next_ui_at, next_controller_tick_at)
+                    next_update_at = min(next_ui_at, next_session_tick_at)
                     if keep_spawn_workers and next_sample_at:
                         next_update_at = min(next_update_at, next_sample_at)
 
@@ -115,6 +111,9 @@ class Uploader:
                         snap.bytes_read,
                         snap.progress,
                     )
+
+                    # Check session health before processing snapshot(if needed by its logic)
+                    session.check_health()
 
                     if progress == 100:
                         assert first_byte_at is not None, (
@@ -177,9 +176,9 @@ class Uploader:
                                 instant_speed,
                             )
 
-                    if now >= next_controller_tick_at:
+                    if now >= next_session_tick_at:
                         session.tick(now)
-                        next_controller_tick_at = now + CONTROLLER_TICK_INTERVAL_S
+                        next_session_tick_at = now + SESSION_TICK_INTERVAL_S
 
             finally:
                 session.stop()
@@ -352,6 +351,7 @@ class SSESession:
         self._parsed_post_url = urlsplit(probe["postUrl"])
         self._ui = ui
         self._progress_counter = ProgressCounter()
+        self._stats_worker: Future[None] | None
         self._stop = Event()
 
     @classmethod
@@ -373,7 +373,7 @@ class SSESession:
         return cls(connection, response, probe, ui)
 
     def start(self, pool: ThreadPoolExecutor) -> None:
-        pool.submit(self._start_stats_worker)
+        self._stats_worker = pool.submit(self._start_stats_worker)
 
     def _start_stats_worker(self) -> None:
         started_at = time.perf_counter()
@@ -407,6 +407,10 @@ class SSESession:
                 f"SSE was opened for: {time.perf_counter() - started_at:0.2f}s, "
                 f"last_stats_received after: {last_stats_received_at - started_at:0.2f}s",
             )
+
+    def check_health(self) -> None:
+        if self._stats_worker and self._stats_worker.done() and not self._stop.is_set():
+            raise ServerResponseError("Поток статистики завершился до конца замера")
 
     def _generate_multipart_params(self, size: int) -> MultipartParams:
         payload = os.urandom(size)
