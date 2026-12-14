@@ -138,9 +138,7 @@ class Downloader:
                                 and instant_speed
                                 > NEW_WORKER_MARGIN * prev_instant_speed
                             ):
-                                workers.append(
-                                    pool.submit(downloader.download, stop)
-                                )
+                                workers.append(pool.submit(downloader.download, stop))
                             else:
                                 keep_spawn_workers = False
 
