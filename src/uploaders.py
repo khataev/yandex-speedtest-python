@@ -7,7 +7,7 @@ from contextlib import suppress
 from http.client import HTTPException
 from socket import SHUT_RDWR, socket
 from threading import Event, Lock
-from typing import NamedTuple
+from typing import Literal, NamedTuple
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -36,11 +36,164 @@ class MultipartParams(NamedTuple):
             yield data[offset : offset + chunk_size]
         yield self.suffix
 
-class Uploader:
+class Uploader:  
     @staticmethod
     def run(config: YandexConfig, ui: UI) -> None:
-        # TODO: add decision logic
-        SSEUploader.run(config, ui)
+        counter = ProgressCounter()
+
+        sse_probes = SSEUploader.select_probes(config)
+        sse_uploader = SSEUploader(sse_probes[0]["statsUrl"], sse_probes[0]["postUrl"], ui)
+
+        controller = SimpleUploadController(counter, ui)
+        simple_probes = SimpleUploader.select_probes(config)
+        simple_uploader = SimpleUploader(simple_probes[0]["url"], counter, ui, controller)
+
+        sse_status = Event()
+        stop = Event()
+        final_frame: FinalFrame | None = None
+
+        with ThreadPoolExecutor(max_workers=100) as pool:
+            use_sse: bool = False
+
+            try:
+                sse_worker = pool.submit(sse_uploader.establish_sse, counter, sse_status, stop)
+                workers = [sse_worker]
+
+                SSE_STATUS_TIMEOUT_S = 2
+                if sse_status.wait(SSE_STATUS_TIMEOUT_S):
+                    use_sse = sse_uploader.sse_status == "succeed"
+
+                ui.set_debug_context("Upload Mode", "SSE" if use_sse else "Simple Upload")
+                workers.append(
+                    pool.submit(sse_uploader.upload, stop) if use_sse else pool.submit(simple_uploader.upload, stop)       
+                )
+
+                
+                NEW_WORKER_MARGIN = 1.05
+                UI_UPDATE_INTERVAL_S = 0.1
+                SPEED_EVAL_INTERVAL_S = 1.2
+                CONTROLLER_TICK_INTERVAL_S = 0.25
+                start_at = time.perf_counter()
+                next_ui_at, next_controller_tick_at = (
+                    start_at + UI_UPDATE_INTERVAL_S,
+                    start_at + CONTROLLER_TICK_INTERVAL_S,
+                )
+                next_sample_at: float | None = None
+                prev_bytes_read: int | None = None
+                prev_measure_at: float | None = None
+                prev_instant_speed = 0.0
+                keep_spawn_workers = True
+
+                while workers:
+                    ui.set_debug_context("Workers", len(workers))
+
+                    for worker in tuple(workers):
+                        if worker.done():
+                            worker.result()
+                            # if worker is sse_worker:
+                            #     raise ServerResponseError(
+                            #         "Поток статистики завершился до конца замера"
+                            #     )
+                            workers.remove(worker)
+
+                    if not workers:
+                        break
+
+                    next_update_at = min(next_ui_at, next_controller_tick_at)
+                    if keep_spawn_workers and next_sample_at:
+                        next_update_at = min(next_update_at, next_sample_at)
+
+                    time.sleep(max(0.0, next_update_at - time.perf_counter()))
+                    snap = counter.snapshot()
+                    now, first_byte_at, bytes_read, progress = (
+                        snap.now,
+                        snap.first_byte_at,
+                        snap.bytes_read,
+                        snap.progress,
+                    )
+
+                    if progress == 100:
+                        assert first_byte_at is not None, (
+                            "Замер не может завершиться до получения данных"
+                        )
+
+                        final_frame = FinalFrame(
+                            bytes_read=bytes_read,
+                            speed=calculate_bits_per_second(
+                                bytes_read, now - first_byte_at
+                            ),
+                        )
+                        stop.set()
+                        break
+
+                    if now >= next_ui_at:
+                        if first_byte_at:
+                            avg_speed = calculate_bits_per_second(
+                                bytes_read, now - first_byte_at
+                            )
+                            ui.report_progress(
+                                progress,
+                                bytes_read,
+                                avg_speed,
+                                sum(worker.running() for worker in workers),
+                            )
+                        next_ui_at = now + UI_UPDATE_INTERVAL_S
+
+                    if next_sample_at is None:
+                        if first_byte_at is not None:
+                            next_sample_at = now + SPEED_EVAL_INTERVAL_S
+                            prev_bytes_read = bytes_read
+                            prev_measure_at = now
+                    else:
+                        if prev_bytes_read is None or prev_measure_at is None:
+                            continue
+
+                        if now >= next_sample_at:
+                            next_sample_at = now + SPEED_EVAL_INTERVAL_S
+                            # Skip if no new bytes sent
+                            if bytes_read == prev_bytes_read:
+                                continue
+
+                            instant_speed = calculate_bits_per_second(
+                                bytes_read - prev_bytes_read, now - prev_measure_at
+                            )
+
+                            if (
+                                keep_spawn_workers
+                                and instant_speed
+                                > NEW_WORKER_MARGIN * prev_instant_speed
+                            ):
+                                workers.append(
+                                    pool.submit(sse_uploader.upload, stop) if use_sse else pool.submit(simple_uploader.upload, stop)       
+                                )
+                            else:
+                                keep_spawn_workers = False
+
+                            prev_bytes_read, prev_measure_at, prev_instant_speed = (
+                                bytes_read,
+                                now,
+                                instant_speed,
+                            )
+
+                    if now >= next_controller_tick_at:
+                        if not use_sse:
+                            controller.tick()
+                        next_controller_tick_at = now + CONTROLLER_TICK_INTERVAL_S
+
+            finally:
+                stop.set()
+                if use_sse:
+                    sse_uploader.interrupt_stats_read()
+
+            for worker in workers:
+                worker.result()
+
+        if final_frame is not None:
+            ui.report_progress(
+                100, final_frame.bytes_read, final_frame.speed, 0, force=True
+            )
+
+
 
 
 class SimpleUploadController:
@@ -114,142 +267,6 @@ class SimpleUploader:
         probes = (probe for probe in config["upload"]["probes"] if probe["url"])
         return sorted(probes, key=lambda probe: bool(probe.get("timeout")))
 
-    @classmethod
-    def run(cls, config: YandexConfig, ui: UI) -> None:
-        probes = cls.select_probes(config)
-        if not probes:
-            raise ValueError("Сервер для отправки данных не найден")
-
-        counter = ProgressCounter()
-        controller = SimpleUploadController(counter, ui)
-        uploader = cls(probes[0]["url"], counter, ui, controller)
-
-        stop = Event()
-        final_frame: FinalFrame | None = None
-
-        # TODO: how to calculate capacity?
-        with ThreadPoolExecutor(max_workers=100) as pool:
-            try:
-                workers = [pool.submit(uploader.upload, stop)]
-
-                # Sync calculation logic with SSE uploader
-                NEW_WORKER_MARGIN = 1.05
-                UI_UPDATE_INTERVAL_S = 0.1
-                SPEED_EVAL_INTERVAL_S = 1.2
-                CONTROLLER_TICK_INTERVAL_S = 0.25
-                start_at = time.perf_counter()
-                next_ui_at, next_controller_tick_at = (
-                    start_at + UI_UPDATE_INTERVAL_S,
-                    start_at + CONTROLLER_TICK_INTERVAL_S,
-                )
-                next_sample_at: float | None = None
-                prev_bytes_read: int | None = None
-                prev_measure_at: float | None = None
-                prev_instant_speed = 0.0
-                keep_spawn_workers = True
-
-                while workers:
-                    ui.set_debug_context("Workers", len(workers))
-
-                    for worker in tuple(workers):
-                        if worker.done():
-                            worker.result()
-                            workers.remove(worker)
-
-                    if not workers:
-                        break
-
-                    next_update_at = min(next_ui_at, next_controller_tick_at)
-                    if keep_spawn_workers and next_sample_at:
-                        next_update_at = min(next_update_at, next_sample_at)
-                        
-                    time.sleep(max(0.0, next_update_at - time.perf_counter()))
-                    snap = counter.snapshot()
-                    now, first_byte_at, bytes_read, progress = (
-                        snap.now,
-                        snap.first_byte_at,
-                        snap.bytes_read,
-                        snap.progress,
-                    )
-
-                    if progress == 100:
-                        assert first_byte_at is not None, (
-                            "Замер не может завершиться до получения данных"
-                        )
-
-                        final_frame = FinalFrame(
-                            bytes_read=bytes_read,
-                            speed=calculate_bits_per_second(
-                                bytes_read, now - first_byte_at
-                            ),
-                        )
-                        stop.set()
-                        break
-
-                    if now >= next_ui_at:
-                        if first_byte_at:
-                            avg_speed = calculate_bits_per_second(
-                                bytes_read, now - first_byte_at
-                            )
-                            ui.report_progress(
-                                progress,
-                                bytes_read,
-                                avg_speed,
-                                sum(worker.running() for worker in workers),
-                            )
-                        next_ui_at = now + UI_UPDATE_INTERVAL_S
-
-                    if next_sample_at is None:
-                        if first_byte_at is not None:
-                            next_sample_at = now + SPEED_EVAL_INTERVAL_S
-                            prev_bytes_read = bytes_read
-                            prev_measure_at = now
-                    else:
-                        if prev_bytes_read is None or prev_measure_at is None:
-                            continue
-
-                        if now >= next_sample_at:
-                            next_sample_at = now + SPEED_EVAL_INTERVAL_S
-                            # Skip if no new bytes sent
-                            if bytes_read == prev_bytes_read:
-                                continue
-
-                            instant_speed = calculate_bits_per_second(
-                                bytes_read - prev_bytes_read, now - prev_measure_at
-                            )
-
-                            if (
-                                keep_spawn_workers
-                                and instant_speed
-                                > NEW_WORKER_MARGIN * prev_instant_speed
-                            ):
-                                workers.append(
-                                    pool.submit(uploader.upload, stop)
-                                )
-                            else:
-                                keep_spawn_workers = False
-
-                            prev_bytes_read, prev_measure_at, prev_instant_speed = (
-                                bytes_read,
-                                now,
-                                instant_speed,
-                            )
-
-                    if now >= next_controller_tick_at:
-                        controller.tick()
-                        next_controller_tick_at = now + CONTROLLER_TICK_INTERVAL_S
-
-            finally:
-                stop.set()
-
-            for worker in workers:
-                worker.result()
-
-        if final_frame is not None:
-            ui.report_progress(
-                100, final_frame.bytes_read, final_frame.speed, 0, force=True
-            )
-
     def upload(self, stop: Event) -> None:
         connection = ConnectionUtils.create_connection(self._parsed_url)
         target = ConnectionUtils.target_url(self._parsed_url)
@@ -308,6 +325,7 @@ class SimpleUploader:
 
             return params
 
+SSEStatus = Literal["in-flight", "succeed", "failed"]
 
 class SSEUploader:
     def __init__(self, stats_url: str, post_url: str, ui: UI):
@@ -315,6 +333,7 @@ class SSEUploader:
         self._parsed_stats_url = urlsplit(stats_url)
         self._ui = ui
         self._stats_socket: socket | None = None
+        self.sse_status: SSEStatus = "in-flight"
 
     @staticmethod
     def select_probes(config: YandexConfig) -> list[UploadProbe]:
@@ -324,180 +343,46 @@ class SSEUploader:
             if probe["postUrl"] and probe["statsUrl"] and not probe.get("timeout")
         ]
 
-    @classmethod
-    def run(cls, config: YandexConfig, ui: UI) -> None:
-        probes = cls.select_probes(config)
-        if not probes:
-            raise ValueError("Сервер для отправки данных не найден")
-
-        sse_ready = Event()
-        stop = Event()
-        final_frame: FinalFrame | None = None
-
-        uploader = cls(probes[0]["statsUrl"], probes[0]["postUrl"], ui)
-        counter = ProgressCounter()
-
-        with ThreadPoolExecutor(max_workers=100) as pool:
-            try:
-                sse_worker = pool.submit(
-                    uploader.establish_sse, counter, sse_ready, stop
-                )
-                workers = [sse_worker, pool.submit(uploader.upload, sse_ready, stop)]
-
-                NEW_WORKER_MARGIN = 1.05
-                UI_UPDATE_INTERVAL_S = 0.1
-                SPEED_EVAL_INTERVAL_S = 1.2
-                CONTROLLER_TICK_INTERVAL_S = 0.25
-                start_at = time.perf_counter()
-                next_ui_at, next_controller_tick_at = (
-                    start_at + UI_UPDATE_INTERVAL_S,
-                    start_at + CONTROLLER_TICK_INTERVAL_S,
-                )
-                next_sample_at: float | None = None
-                prev_bytes_read: int | None = None
-                prev_measure_at: float | None = None
-                prev_instant_speed = 0.0
-                keep_spawn_workers = True
-
-                while workers:
-                    ui.set_debug_context("Workers", len(workers))
-
-                    for worker in tuple(workers):
-                        if worker.done():
-                            worker.result()
-                            if worker is sse_worker:
-                                raise ServerResponseError(
-                                    "Поток статистики завершился до конца замера"
-                                )
-                            workers.remove(worker)
-
-                    if not workers:
-                        break
-
-                    next_update_at = min(next_ui_at, next_controller_tick_at)
-                    if keep_spawn_workers and next_sample_at:
-                        next_update_at = min(next_update_at, next_sample_at)
-
-                    time.sleep(max(0.0, next_update_at - time.perf_counter()))
-                    snap = counter.snapshot()
-                    now, first_byte_at, bytes_read, progress = (
-                        snap.now,
-                        snap.first_byte_at,
-                        snap.bytes_read,
-                        snap.progress,
-                    )
-
-                    if progress == 100:
-                        assert first_byte_at is not None, (
-                            "Замер не может завершиться до получения данных"
-                        )
-
-                        final_frame = FinalFrame(
-                            bytes_read=bytes_read,
-                            speed=calculate_bits_per_second(
-                                bytes_read, now - first_byte_at
-                            ),
-                        )
-                        stop.set()
-                        break
-
-                    if now >= next_ui_at:
-                        if first_byte_at:
-                            avg_speed = calculate_bits_per_second(
-                                bytes_read, now - first_byte_at
-                            )
-                            ui.report_progress(
-                                progress,
-                                bytes_read,
-                                avg_speed,
-                                sum(worker.running() for worker in workers),
-                            )
-                        next_ui_at = now + UI_UPDATE_INTERVAL_S
-
-                    if next_sample_at is None:
-                        if first_byte_at is not None:
-                            next_sample_at = now + SPEED_EVAL_INTERVAL_S
-                            prev_bytes_read = bytes_read
-                            prev_measure_at = now
-                    else:
-                        if prev_bytes_read is None or prev_measure_at is None:
-                            continue
-
-                        if now >= next_sample_at:
-                            next_sample_at = now + SPEED_EVAL_INTERVAL_S
-                            # Skip if no new bytes sent
-                            if bytes_read == prev_bytes_read:
-                                continue
-
-                            instant_speed = calculate_bits_per_second(
-                                bytes_read - prev_bytes_read, now - prev_measure_at
-                            )
-
-                            if (
-                                keep_spawn_workers
-                                and instant_speed
-                                > NEW_WORKER_MARGIN * prev_instant_speed
-                            ):
-                                workers.append(
-                                    pool.submit(uploader.upload, sse_ready, stop)
-                                )
-                            else:
-                                keep_spawn_workers = False
-
-                            prev_bytes_read, prev_measure_at, prev_instant_speed = (
-                                bytes_read,
-                                now,
-                                instant_speed,
-                            )
-
-                    if now >= next_controller_tick_at:
-                        # controller.tick()
-                        next_controller_tick_at = now + CONTROLLER_TICK_INTERVAL_S
-
-            finally:
-                stop.set()
-                uploader._interrupt_stats_read()
-
-            for worker in workers:
-                worker.result()
-
-        if final_frame is not None:
-            ui.report_progress(
-                100, final_frame.bytes_read, final_frame.speed, 0, force=True
-            )
-
-    def _interrupt_stats_read(self) -> None:
+    def interrupt_stats_read(self) -> None:
         if self._stats_socket is not None:
             # Unblock readline() even if the server has stopped sending events.
             with suppress(OSError):
                 self._stats_socket.shutdown(SHUT_RDWR)
 
     def establish_sse(
-        self, progress_counter: ProgressCounter, sse_ready: Event, stop: Event
+        self, progress_counter: ProgressCounter, sse_status: Event, stop: Event
     ) -> None:
         connection = ConnectionUtils.create_connection(self._parsed_stats_url)
         target = ConnectionUtils.target_url(self._parsed_stats_url)
 
         try:
-            if stop.is_set():
-                return
             connection.connect()
             self._stats_socket = connection.sock
-            if stop.is_set():
-                return
             connection.request("GET", target, headers={"Accept": "text/event-stream"})
 
             with connection.getresponse() as response:
-                if response.status != 200:
-                    raise ServerResponseError(
-                        f"HTTP {response.status} {response.reason}, ожидался 200 ОК"
-                    )
+                if response.status != 201:
+                    self.sse_status = "failed"
+                    sse_status.set()
+                    return
+                
+                    # self._connection_is_being_established = False
+                    # sse_failed.set()
+                    # raise ServerResponseError(
+                    #     f"HTTP {response.status} {response.reason}, ожидался 200 ОК"
+                    # )
                 if not response.getheader("Content-Type", "").startswith(
                     "text/event-stream"
                 ):
-                    raise ValueError("Статистика загрузки должна быть event stream")
+                    self.sse_status = "failed"
+                    sse_status.set()
+                    return
+                    # sse_failed.set()
+                    # raise ValueError("Статистика загрузки должна быть event stream")
 
-                sse_ready.set()
+                # sse_ready.set()
+                self.sse_status = "succeed"
+                sse_status.set()
                 started_at = time.perf_counter()
                 last_stats_received_at = started_at
                 try:
@@ -533,15 +418,10 @@ class SSEUploader:
             if not stop.is_set():
                 raise
         finally:
+            
             connection.close()
 
-    def upload(self, sse_ready: Event, stop: Event) -> None:
-        SSE_STREAM_CHECK_INTERVAL_S = 0.1
-
-        while not sse_ready.is_set():
-            if stop.wait(SSE_STREAM_CHECK_INTERVAL_S):
-                return
-
+    def upload(self, stop: Event) -> None:
         connection = ConnectionUtils.create_connection(self._parsed_post_url)
         target = ConnectionUtils.target_url(self._parsed_post_url)
 
