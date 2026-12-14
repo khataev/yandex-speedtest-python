@@ -58,133 +58,127 @@ class Uploader:
         # stop = Event()
         final_frame: FinalFrame | None = None
 
-        with ThreadPoolExecutor(max_workers=100) as pool:
-            try:
-                session.start(pool)
-                # sse_worker = pool.submit(sse_uploader.establish_sse, counter, sse_status, stop)
-                workers = [session.spawn_worker(pool)]
+        try:
+            with ThreadPoolExecutor(max_workers=100) as pool:
+                try:
+                    session.start(pool)
+                    workers = [session.spawn_worker(pool)]
 
-                # SSE_STATUS_TIMEOUT_S = 2
-                # if sse_status.wait(SSE_STATUS_TIMEOUT_S):
-                #     use_sse = sse_uploader.sse_status == "succeed"
-
-                # ui.set_debug_context("Upload Mode", "SSE" if use_sse else "Simple Upload")
-                # workers.append(
-                #     pool.submit(sse_uploader.upload, stop) if use_sse else pool.submit(simple_uploader.upload, stop)
-                # )
-
-                NEW_WORKER_MARGIN = 1.05
-                UI_UPDATE_INTERVAL_S = 0.1
-                SPEED_EVAL_INTERVAL_S = 1.2
-                SESSION_TICK_INTERVAL_S = 0.25
-                start_at = time.perf_counter()
-                next_ui_at, next_session_tick_at = (
-                    start_at + UI_UPDATE_INTERVAL_S,
-                    start_at + SESSION_TICK_INTERVAL_S,
-                )
-                next_sample_at: float | None = None
-                prev_bytes_read: int | None = None
-                prev_measure_at: float | None = None
-                prev_instant_speed = 0.0
-                keep_spawn_workers = True
-
-                while workers:
-                    ui.set_debug_context("Workers", len(workers))
-
-                    for worker in tuple(workers):
-                        if worker.done():
-                            worker.result()
-                            workers.remove(worker)
-
-                    if not workers:
-                        break
-
-                    next_update_at = min(next_ui_at, next_session_tick_at)
-                    if keep_spawn_workers and next_sample_at:
-                        next_update_at = min(next_update_at, next_sample_at)
-
-                    time.sleep(max(0.0, next_update_at - time.perf_counter()))
-                    snap = session.snapshot()
-                    now, first_byte_at, bytes_read, progress = (
-                        snap.now,
-                        snap.first_byte_at,
-                        snap.bytes_read,
-                        snap.progress,
+                    NEW_WORKER_MARGIN = 1.05
+                    UI_UPDATE_INTERVAL_S = 0.1
+                    SPEED_EVAL_INTERVAL_S = 1.2
+                    SESSION_TICK_INTERVAL_S = 0.25
+                    start_at = time.perf_counter()
+                    next_ui_at, next_session_tick_at = (
+                        start_at + UI_UPDATE_INTERVAL_S,
+                        start_at + SESSION_TICK_INTERVAL_S,
                     )
+                    next_sample_at: float | None = None
+                    prev_bytes_read: int | None = None
+                    prev_measure_at: float | None = None
+                    prev_instant_speed = 0.0
+                    keep_spawn_workers = True
 
-                    # Check session health before processing snapshot(if needed by its logic)
-                    session.check_health()
+                    while workers:
+                        ui.set_debug_context("Workers", len(workers))
 
-                    if progress == 100:
-                        assert first_byte_at is not None, (
-                            "Замер не может завершиться до получения данных"
+                        for worker in tuple(workers):
+                            if worker.done():
+                                worker.result()
+                                workers.remove(worker)
+
+                        if not workers:
+                            break
+
+                        next_update_at = min(next_ui_at, next_session_tick_at)
+                        if keep_spawn_workers and next_sample_at:
+                            next_update_at = min(next_update_at, next_sample_at)
+
+                        time.sleep(max(0.0, next_update_at - time.perf_counter()))
+                        snap = session.snapshot()
+                        now, first_byte_at, bytes_read, progress = (
+                            snap.now,
+                            snap.first_byte_at,
+                            snap.bytes_read,
+                            snap.progress,
                         )
 
-                        final_frame = FinalFrame(
-                            bytes_read=bytes_read,
-                            speed=calculate_bits_per_second(
-                                bytes_read, now - first_byte_at
-                            ),
-                        )
-                        session.stop()
-                        break
+                        # Check session health before processing snapshot(if needed by its logic)
+                        session.check_health()
 
-                    if now >= next_ui_at:
-                        if first_byte_at:
-                            avg_speed = calculate_bits_per_second(
-                                bytes_read, now - first_byte_at
+                        if progress == 100:
+                            assert first_byte_at is not None, (
+                                "Замер не может завершиться до получения данных"
                             )
-                            ui.report_progress(
-                                progress,
-                                bytes_read,
-                                avg_speed,
-                                sum(worker.running() for worker in workers),
+
+                            final_frame = FinalFrame(
+                                bytes_read=bytes_read,
+                                speed=calculate_bits_per_second(
+                                    bytes_read, now - first_byte_at
+                                ),
                             )
-                        next_ui_at = now + UI_UPDATE_INTERVAL_S
+                            break
 
-                    if next_sample_at is None:
-                        if first_byte_at is not None:
-                            next_sample_at = now + SPEED_EVAL_INTERVAL_S
-                            prev_bytes_read = bytes_read
-                            prev_measure_at = now
-                    else:
-                        if prev_bytes_read is None or prev_measure_at is None:
-                            continue
+                        if now >= next_ui_at:
+                            if first_byte_at:
+                                avg_speed = calculate_bits_per_second(
+                                    bytes_read, now - first_byte_at
+                                )
+                                ui.report_progress(
+                                    progress,
+                                    bytes_read,
+                                    avg_speed,
+                                    sum(worker.running() for worker in workers),
+                                )
+                            next_ui_at = now + UI_UPDATE_INTERVAL_S
 
-                        if now >= next_sample_at:
-                            next_sample_at = now + SPEED_EVAL_INTERVAL_S
-                            # Skip if no new bytes sent
-                            if bytes_read == prev_bytes_read:
+                        if next_sample_at is None:
+                            if first_byte_at is not None:
+                                next_sample_at = now + SPEED_EVAL_INTERVAL_S
+                                prev_bytes_read = bytes_read
+                                prev_measure_at = now
+                        else:
+                            if prev_bytes_read is None or prev_measure_at is None:
                                 continue
 
-                            instant_speed = calculate_bits_per_second(
-                                bytes_read - prev_bytes_read, now - prev_measure_at
-                            )
+                            if now >= next_sample_at:
+                                next_sample_at = now + SPEED_EVAL_INTERVAL_S
+                                # Skip if no new bytes sent
+                                if bytes_read == prev_bytes_read:
+                                    continue
 
-                            if (
-                                keep_spawn_workers
-                                and instant_speed
-                                > NEW_WORKER_MARGIN * prev_instant_speed
-                            ):
-                                workers.append(session.spawn_worker(pool))
-                            else:
-                                keep_spawn_workers = False
+                                instant_speed = calculate_bits_per_second(
+                                    bytes_read - prev_bytes_read, now - prev_measure_at
+                                )
 
-                            prev_bytes_read, prev_measure_at, prev_instant_speed = (
-                                bytes_read,
-                                now,
-                                instant_speed,
-                            )
+                                if (
+                                    keep_spawn_workers
+                                    and instant_speed
+                                    > NEW_WORKER_MARGIN * prev_instant_speed
+                                ):
+                                    workers.append(session.spawn_worker(pool))
+                                else:
+                                    keep_spawn_workers = False
 
-                    if now >= next_session_tick_at:
-                        session.tick(now)
-                        next_session_tick_at = now + SESSION_TICK_INTERVAL_S
+                                prev_bytes_read, prev_measure_at, prev_instant_speed = (
+                                    bytes_read,
+                                    now,
+                                    instant_speed,
+                                )
 
-            finally:
-                session.stop()
+                        if now >= next_session_tick_at:
+                            session.tick(now)
+                            next_session_tick_at = now + SESSION_TICK_INTERVAL_S
 
-            for worker in workers:
-                worker.result()
+                finally:
+                    # gracefully stop workers
+                    session.stop()
+
+                for worker in workers:
+                    worker.result()
+        finally:
+            # cleanup resources
+            session.cleanup()
 
         if final_frame is not None:
             ui.report_progress(
@@ -341,13 +335,14 @@ class SSESession:
     def __init__(
         self,
         sse_connection: HTTPSConnection,
+        sse_socket: socket,
         sse_response: HTTPResponse,
         probe: UploadProbe,
         ui: UI,
     ):
-        self._sse_connection = sse_connection
-        self._stats_socket = sse_connection.sock
-        self._sse_response = sse_response
+        self._stats_connection = sse_connection
+        self._stats_socket = sse_socket
+        self._stats_response = sse_response
         self._parsed_post_url = urlsplit(probe["postUrl"])
         self._ui = ui
         self._progress_counter = ProgressCounter()
@@ -361,16 +356,27 @@ class SSESession:
         connection = ConnectionUtils.create_connection(parsed_stats_url)
         target = ConnectionUtils.target_url(parsed_stats_url)
 
-        connection.connect()
-        connection.request("GET", target, headers={"Accept": "text/event-stream"})
+        response: HTTPResponse | None = None
 
-        response = connection.getresponse()
-        if response.status != 200:
-            raise SSESessionUnavailable()
-        if not response.getheader("Content-Type", "").startswith("text/event-stream"):
-            raise SSESessionUnavailable()
+        try:
+            connection.connect()
+            sse_socket = connection.sock
+            connection.request("GET", target, headers={"Accept": "text/event-stream"})
+            response = connection.getresponse()
 
-        return cls(connection, response, probe, ui)
+            if response.status != 200:
+                raise SSESessionUnavailable()
+            if not response.getheader("Content-Type", "").startswith(
+                "text/event-stream"
+            ):
+                raise SSESessionUnavailable()
+
+            return cls(connection, sse_socket, response, probe, ui)
+        except:
+            if response:
+                response.close()
+            connection.close()
+            raise
 
     def start(self, pool: ThreadPoolExecutor) -> None:
         self._stats_worker = pool.submit(self._start_stats_worker)
@@ -380,7 +386,7 @@ class SSESession:
         last_stats_received_at = started_at
         try:
             while not self._stop.is_set():
-                line = self._sse_response.readline()
+                line = self._stats_response.readline()
                 if not line or self._stop.is_set():
                     break
 
@@ -470,14 +476,19 @@ class SSESession:
         return self._progress_counter.snapshot()
 
     def _interrupt_stats_read(self) -> None:
-        if self._stats_socket is not None:
-            # Unblock readline() even if the server has stopped sending events.
-            with suppress(OSError):
-                self._stats_socket.shutdown(SHUT_RDWR)
+        # Unblock readline() even if the server has stopped sending events.
+        with suppress(OSError):
+            self._stats_socket.shutdown(SHUT_RDWR)
 
     def stop(self) -> None:
         self._stop.set()
         self._interrupt_stats_read()
+
+    def cleanup(self) -> None:
+        try:
+            self._stats_response.close()
+        finally:
+            self._stats_connection.close()
 
 
 SSEStatus = Literal["in-flight", "succeed", "failed"]
