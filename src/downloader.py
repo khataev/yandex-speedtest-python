@@ -5,7 +5,7 @@ from urllib.parse import urlsplit
 
 from config_client import DownloadProbe, YandexConfig
 from connection_utils import ConnectionUtils
-from consts import CHUNK_SIZE
+from consts import KiB
 from errors import ServerResponseError
 from formulas import calculate_bits_per_second
 from interfaces import UI
@@ -186,7 +186,7 @@ class Downloader:
                         raise ServerResponseError("Сервер вернул пустое тело ответа")
 
                     bytes_read = 0
-                    while not stop.is_set() and (chunk := response.read(CHUNK_SIZE)):
+                    while not stop.is_set() and (chunk := response.read(64 * KiB)):
                         bytes_read += len(chunk)
                         self._counter.increment_bytes(len(chunk))
             finally:

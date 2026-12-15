@@ -2,7 +2,7 @@ import sys
 import time
 from typing import Any
 
-from consts import MEGA_BYTES
+from consts import MB
 
 RED = "\x1b[31m"
 GREEN = "\x1b[32m"
@@ -45,8 +45,8 @@ class TuiUI:
         # TODO: Прочитано / Загружено
         frame = (
             f"{self._generate_progress_bar(percentage)}    "
-            f"Прочитано: {bytes_read / MEGA_BYTES:0.2f} МБ, "
-            f"Скорость: {bits_per_second / MEGA_BYTES:0.2f} Мбит/с"
+            f"Прочитано: {bytes_read / MB:0.2f} МБ, "
+            f"Скорость: {bits_per_second / MB:0.2f} Мбит/с"
         )
         if self._is_debug and self._debug_context:
             frame += "\n\n ===== Доп сведения ===="
