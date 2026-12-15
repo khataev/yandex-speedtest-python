@@ -36,6 +36,36 @@ class MultipartParams(NamedTuple):
             yield data[offset : offset + chunk_size]
         yield self.suffix
 
+    def size(self) -> int:
+        # len(bytes) is O(1)
+        return len(self.payload)
+
+
+class MultipartFactory:
+    def __init__(self) -> None:
+        self._params: MultipartParams | None = None
+
+    def __call__(self, size: int) -> MultipartParams:
+        if self._params is not None and self._params.size() == size:
+            return self._params
+        else:
+            payload = os.urandom(size)
+            boundary = uuid4().hex
+            prefix = (
+                f"--{boundary}\r\n"
+                'Content-Disposition: form-data; name="data"; filename="blob"\r\n'
+                "Content-Type: application/octet-stream\r\n"
+                "\r\n"
+            ).encode("ascii")
+            suffix = f"\r\n--{boundary}--\r\n".encode("ascii")
+            params = MultipartParams(
+                boundary=boundary, payload=payload, prefix=prefix, suffix=suffix
+            )
+
+            self._params = params
+
+            return params
+
 
 class Uploader:
     @staticmethod
@@ -45,17 +75,6 @@ class Uploader:
 
     @staticmethod
     def run_measurement(session: MeasurementSession, ui: UI) -> None:
-        # counter = ProgressCounter()
-
-        # sse_probes = SSEUploader.select_probes(config)
-        # sse_uploader = SSEUploader(sse_probes[0]["statsUrl"], sse_probes[0]["postUrl"], ui)
-
-        # controller = SimpleUploadController(counter, ui)
-        # simple_probes = SimpleUploader.select_probes(config)
-        # simple_uploader = SimpleUploader(simple_probes[0]["url"], counter, ui, controller)
-
-        # sse_status = Event()
-        # stop = Event()
         final_frame: FinalFrame | None = None
 
         try:
@@ -167,7 +186,7 @@ class Uploader:
                                 )
 
                         if now >= next_session_tick_at:
-                            session.tick(now)
+                            session.tick()
                             next_session_tick_at = now + SESSION_TICK_INTERVAL_S
 
                 finally:
@@ -189,12 +208,12 @@ class Uploader:
     def prepare_session(config: YandexConfig, ui: UI) -> MeasurementSession:
         probes = SSESession.select_probes(config)
 
-        return SSESession.prepare(probes[0], ui)
+        try:
+            return SSESession.prepare(probes[0], ui)
+        except SSESessionUnavailable:
+            probes = SimpleSession.select_probes(config)
 
-        # try:
-        #     return SSESession.prepare(probes[0], ui)
-        # except:
-        #     pass
+            return SimpleSession.prepare(probes[0], ui)
 
 
 class SimpleUploadController:
@@ -246,37 +265,41 @@ class SimpleUploadController:
         return self._current_size
 
 
-class SimpleUploader:
-    """Upload manager"""
-
-    # TODO: use requests lib?
-    def __init__(
-        self,
-        url: str,
-        counter: ProgressCounter,
-        ui: UI,
-        controller: SimpleUploadController,
-    ):
-        self._parsed_url = urlsplit(url)
-        self._counter = counter
+class SimpleSession:
+    def __init__(self, probe: UploadProbe, ui: UI) -> None:
+        self._probe = probe
         self._ui = ui
-        self._multipart_cache: dict[int, MultipartParams] = {}
-        self._controller = controller
+        self._progress_counter = ProgressCounter()
+        self._controller = SimpleUploadController(self._progress_counter, ui)
+        self._stop = Event()
 
     @staticmethod
     def select_probes(config: YandexConfig) -> list[UploadProbe]:
         probes = (probe for probe in config["upload"]["probes"] if probe["url"])
         return sorted(probes, key=lambda probe: bool(probe.get("timeout")))
 
-    def upload(self, stop: Event) -> None:
-        connection = ConnectionUtils.create_connection(self._parsed_url)
-        target = ConnectionUtils.target_url(self._parsed_url)
+    @classmethod
+    def prepare(cls, probe: UploadProbe, ui: UI) -> MeasurementSession:
+        return cls(probe, ui)
+
+    def start(self, pool: ThreadPoolExecutor) -> None:
+        pass
+
+    def stop(self) -> None:
+        self._stop.set()
+
+    def cleanup(self) -> None:
+        pass
+
+    def _upload(self, stop: Event) -> None:
+        parsed_url = urlsplit(self._probe["url"])
+        connection = ConnectionUtils.create_connection(parsed_url)
+        target = ConnectionUtils.target_url(parsed_url)
 
         try:
+            make_multipart = MultipartFactory()
             while not stop.is_set():
-                params = self._generate_multipart_params(
-                    self._controller.current_size()
-                )
+                params = make_multipart(self._controller.current_size())
                 connection.request(
                     "POST",
                     target,
@@ -300,35 +323,22 @@ class SimpleUploader:
 
                     response.read()
                     if not stop.is_set():
-                        self._counter.increment_bytes(len(params.payload))
+                        self._progress_counter.increment_bytes(len(params.payload))
                         self._controller.complete()
         finally:
             connection.close()
 
-    def _generate_multipart_params(self, size: int) -> MultipartParams:
-        if size in self._multipart_cache:
-            return self._multipart_cache[size]
-        else:
-            self._multipart_cache.clear()
+    def spawn_worker(self, pool: ThreadPoolExecutor) -> Future[None]:
+        return pool.submit(self._upload, self._stop)
 
-            payload = os.urandom(size)
-            boundary = uuid4().hex
-            prefix = (
-                f"--{boundary}\r\n"
-                'Content-Disposition: form-data; name="data"; filename="blob"\r\n'
-                "Content-Type: application/octet-stream\r\n"
-                "\r\n"
-            ).encode("ascii")
-            suffix = f"\r\n--{boundary}--\r\n".encode("ascii")
-            params = MultipartParams(
-                boundary=boundary, payload=payload, prefix=prefix, suffix=suffix
-            )
+    def tick(self) -> None:
+        self._controller.tick()
 
-            return params
+    def snapshot(self) -> CounterSnapshot:
+        return self._progress_counter.snapshot()
 
-
-class SimpleSession:
-    pass
+    def check_health(self) -> None:
+        pass
 
 
 class SSESessionUnavailable(Exception):
@@ -430,29 +440,14 @@ class SSESession:
         if self._stats_worker and self._stats_worker.done() and not self._stop.is_set():
             raise ServerResponseError("Поток статистики завершился до конца замера")
 
-    def _generate_multipart_params(self, size: int) -> MultipartParams:
-        payload = os.urandom(size)
-        boundary = uuid4().hex
-        prefix = (
-            f"--{boundary}\r\n"
-            'Content-Disposition: form-data; name="data"; filename="blob"\r\n'
-            "Content-Type: application/octet-stream\r\n"
-            "\r\n"
-        ).encode("ascii")
-        suffix = f"\r\n--{boundary}--\r\n".encode("ascii")
-        params = MultipartParams(
-            boundary=boundary, payload=payload, prefix=prefix, suffix=suffix
-        )
-
-        return params
-
-    def upload(self, stop: Event) -> None:
+    def _upload(self, stop: Event) -> None:
         connection = ConnectionUtils.create_connection(self._parsed_post_url)
         target = ConnectionUtils.target_url(self._parsed_post_url)
 
         try:
+            make_multipart = MultipartFactory()
             while not stop.is_set():
-                params = self._generate_multipart_params(50 * 1024 * 1024)
+                params = make_multipart(50 * 1024 * 1024)
                 connection.request(
                     "POST",
                     target,
@@ -478,11 +473,11 @@ class SSESession:
         finally:
             connection.close()
 
-    def tick(self, now: float) -> None:
+    def tick(self) -> None:
         pass
 
     def spawn_worker(self, pool: ThreadPoolExecutor) -> Future[None]:
-        return pool.submit(self.upload, self._stop)
+        return pool.submit(self._upload, self._stop)
 
     def snapshot(self) -> CounterSnapshot:
         return self._progress_counter.snapshot()
