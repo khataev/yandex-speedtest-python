@@ -14,7 +14,7 @@ from uuid import uuid4
 from config_client import UploadProbe, YandexConfig
 from connection_utils import ConnectionUtils
 from consts import CHUNK_SIZE
-from errors import ServerResponseError
+from errors import NoSuitableSession, ServerResponseError, SSEConnectionEstablishError
 from formulas import calculate_bits_per_second
 from interfaces import UI, MeasurementSession
 from primitives import CounterSnapshot, FinalFrame, ProgressCounter
@@ -207,13 +207,18 @@ class Uploader:
     @staticmethod
     def prepare_session(config: YandexConfig, ui: UI) -> MeasurementSession:
         probes = SSESession.select_probes(config)
+        if probes:
+            try:
+                return SSESession.prepare(probes[0], ui)
+            except SSEConnectionEstablishError:
+                pass
 
-        try:
-            return SSESession.prepare(probes[0], ui)
-        except SSESessionUnavailable:
-            probes = SimpleSession.select_probes(config)
+        probes = SimpleSession.select_probes(config)
 
+        if probes:
             return SimpleSession.prepare(probes[0], ui)
+        else:
+            raise NoSuitableSession()
 
 
 class SimpleUploadController:
@@ -341,10 +346,6 @@ class SimpleSession:
         pass
 
 
-class SSESessionUnavailable(Exception):
-    pass
-
-
 class SSESession:
     def __init__(
         self,
@@ -387,11 +388,11 @@ class SSESession:
             response = connection.getresponse()
 
             if response.status != 200:
-                raise SSESessionUnavailable()
+                raise SSEConnectionEstablishError()
             if not response.getheader("Content-Type", "").startswith(
                 "text/event-stream"
             ):
-                raise SSESessionUnavailable()
+                raise SSEConnectionEstablishError()
 
             return cls(connection, sse_socket, response, probe, ui)
         except:
