@@ -4,7 +4,7 @@ import time
 from collections.abc import Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import suppress
-from http.client import HTTPResponse, HTTPSConnection
+from http.client import BadStatusLine, HTTPResponse, HTTPSConnection, LineTooLong
 from socket import SHUT_RDWR, socket
 from threading import Event, Lock
 from typing import NamedTuple
@@ -382,10 +382,24 @@ class SSESession:
         response: HTTPResponse | None = None
 
         try:
-            connection.connect()
-            sse_socket = connection.sock
-            connection.request("GET", target, headers={"Accept": "text/event-stream"})
-            response = connection.getresponse()
+            try:
+                connection.connect()
+                sse_socket = connection.sock
+                connection.request(
+                    "GET", target, headers={"Accept": "text/event-stream"}
+                )
+                response = connection.getresponse()
+            # OSError — сетевые и системные сбои: таймаут (TimeoutError), сброс соединения (ConnectionResetError),
+            # ошибка DNS (socket.gaierror), ошибки TLS (ssl.SSLError).
+            #
+            # BadStatusLine — getresponse() не смог разобрать первую строку HTTP-ответа. Сюда же относится RemoteDisconnected:
+            # сервер закрыл соединение, не прислав ответа. Это не то же самое, что корректный HTTP-статус 503: его мы проверяем отдельно.
+            #
+            # LineTooLong — строка статуса или заголовка превысила лимит http.client, поэтому библиотека не смогла прочитать ответ.
+            #
+            # Родительский HTTPException не ловим, чтобы ошибки типа CannotSendRequest, который может означать, что мы сами неправильно используем соединение
+            except (OSError, BadStatusLine, LineTooLong) as exc:
+                raise SSEConnectionEstablishError() from exc
 
             if response.status != 200:
                 raise SSEConnectionEstablishError()
@@ -395,10 +409,12 @@ class SSESession:
                 raise SSEConnectionEstablishError()
 
             return cls(connection, sse_socket, response, probe, ui)
-        except:
-            if response:
-                response.close()
-            connection.close()
+        except BaseException:
+            try:
+                if response is not None:
+                    response.close()
+            finally:
+                connection.close()
             raise
 
     def start(self, pool: ThreadPoolExecutor) -> None:
