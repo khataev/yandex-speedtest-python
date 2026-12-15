@@ -4,10 +4,10 @@ import time
 from collections.abc import Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import suppress
-from http.client import HTTPException, HTTPResponse, HTTPSConnection
+from http.client import HTTPResponse, HTTPSConnection
 from socket import SHUT_RDWR, socket
 from threading import Event, Lock
-from typing import Literal, NamedTuple
+from typing import NamedTuple
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -187,7 +187,7 @@ class Uploader:
 
     @staticmethod
     def prepare_session(config: YandexConfig, ui: UI) -> MeasurementSession:
-        probes = SSEUploader.select_probes(config)
+        probes = SSESession.select_probes(config)
 
         return SSESession.prepare(probes[0], ui)
 
@@ -327,6 +327,10 @@ class SimpleUploader:
             return params
 
 
+class SimpleSession:
+    pass
+
+
 class SSESessionUnavailable(Exception):
     pass
 
@@ -348,6 +352,14 @@ class SSESession:
         self._progress_counter = ProgressCounter()
         self._stats_worker: Future[None] | None
         self._stop = Event()
+
+    @staticmethod
+    def select_probes(config: YandexConfig) -> list[UploadProbe]:
+        return [
+            probe
+            for probe in config["upload"]["probes"]
+            if probe["postUrl"] and probe["statsUrl"] and not probe.get("timeout")
+        ]
 
     @classmethod
     def prepare(cls, probe: UploadProbe, ui: UI) -> MeasurementSession:
@@ -489,100 +501,3 @@ class SSESession:
             self._stats_response.close()
         finally:
             self._stats_connection.close()
-
-
-SSEStatus = Literal["in-flight", "succeed", "failed"]
-
-
-class SSEUploader:
-    def __init__(self, stats_url: str, post_url: str, ui: UI):
-        self._parsed_post_url = urlsplit(post_url)
-        self._parsed_stats_url = urlsplit(stats_url)
-        self._ui = ui
-        self._stats_socket: socket | None = None
-        self.sse_status: SSEStatus = "in-flight"
-
-    @staticmethod
-    def select_probes(config: YandexConfig) -> list[UploadProbe]:
-        return [
-            probe
-            for probe in config["upload"]["probes"]
-            if probe["postUrl"] and probe["statsUrl"] and not probe.get("timeout")
-        ]
-
-    def interrupt_stats_read(self) -> None:
-        if self._stats_socket is not None:
-            # Unblock readline() even if the server has stopped sending events.
-            with suppress(OSError):
-                self._stats_socket.shutdown(SHUT_RDWR)
-
-    def establish_sse(
-        self, progress_counter: ProgressCounter, sse_status: Event, stop: Event
-    ) -> None:
-        connection = ConnectionUtils.create_connection(self._parsed_stats_url)
-        target = ConnectionUtils.target_url(self._parsed_stats_url)
-
-        try:
-            connection.connect()
-            self._stats_socket = connection.sock
-            connection.request("GET", target, headers={"Accept": "text/event-stream"})
-
-            with connection.getresponse() as response:
-                if response.status != 201:
-                    self.sse_status = "failed"
-                    sse_status.set()
-                    return
-
-                    # self._connection_is_being_established = False
-                    # sse_failed.set()
-                    # raise ServerResponseError(
-                    #     f"HTTP {response.status} {response.reason}, ожидался 200 ОК"
-                    # )
-                if not response.getheader("Content-Type", "").startswith(
-                    "text/event-stream"
-                ):
-                    self.sse_status = "failed"
-                    sse_status.set()
-                    return
-                    # sse_failed.set()
-                    # raise ValueError("Статистика загрузки должна быть event stream")
-
-                # sse_ready.set()
-                self.sse_status = "succeed"
-                sse_status.set()
-                started_at = time.perf_counter()
-                last_stats_received_at = started_at
-                try:
-                    while not stop.is_set():
-                        line = response.readline()
-                        if not line or stop.is_set():
-                            break
-
-                        # target line:
-                        # b'data: {"k":"u","b":508044,"i":50,"t":1796899245506}\n'
-                        # but could be as well just:
-                        # b'\n'
-                        if line.startswith(b"data:"):
-                            try:
-                                stats = json.loads(line[5:])
-                            except ValueError:
-                                continue
-
-                            if stats.get("k") != "u":
-                                continue
-
-                            bytes_count = stats.get("b")
-                            if type(bytes_count) is int and bytes_count > 0:
-                                progress_counter.increment_bytes(bytes_count)
-                                last_stats_received_at = time.perf_counter()
-                finally:
-                    self._ui.set_debug_context(
-                        "SSE stats",
-                        f"SSE was opened for: {time.perf_counter() - started_at:0.2f}s, "
-                        f"last_stats_received after: {last_stats_received_at - started_at:0.2f}s",
-                    )
-        except OSError, HTTPException:
-            if not stop.is_set():
-                raise
-        finally:
-            connection.close()
