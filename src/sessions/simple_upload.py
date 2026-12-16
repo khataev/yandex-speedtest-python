@@ -3,12 +3,12 @@ from threading import Event, Lock
 from urllib.parse import urlsplit
 
 from config_client import UploadProbe, YandexConfig
-from connection_utils import ConnectionUtils
 from consts import KiB
 from errors import ServerResponseError
 from interfaces import UI, MeasurementSession
-from primitives import CounterSnapshot, ProgressCounter
+from progress import CounterSnapshot, ProgressCounter
 
+from .connection_utils import ConnectionUtils
 from .multipart import MultipartFactory
 
 

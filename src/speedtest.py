@@ -1,10 +1,9 @@
 import argparse
 
 from config_client import YandexConfigClient
-from downloader import Downloader
 from interfaces import UI
+from measurement import MeasureDownload, MeasureUpload
 from tui_ui import TuiUI
-from uploaders import Uploader
 
 
 class SpeedTest:
@@ -16,9 +15,9 @@ class SpeedTest:
     def run(self, test_download: bool = True, test_upload: bool = True) -> None:
         config = YandexConfigClient().get_config()
         if test_download:
-            Downloader.run(config, self._ui)
+            MeasureDownload.run(config, self._ui)
         if test_upload:
-            Uploader.run(config, self._ui)
+            MeasureUpload.run(config, self._ui)
 
         self._ui.finish()
 

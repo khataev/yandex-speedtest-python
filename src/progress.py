@@ -10,11 +10,6 @@ class CounterSnapshot(NamedTuple):
     progress: int
 
 
-class FinalFrame(NamedTuple):
-    bytes_read: int
-    speed: float
-
-
 class ProgressCounter:
     def __init__(self) -> None:
         self._lock = Lock()

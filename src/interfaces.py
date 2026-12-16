@@ -1,7 +1,7 @@
 from concurrent.futures import Future, ThreadPoolExecutor
 from typing import Any, Protocol
 
-from primitives import CounterSnapshot
+from progress import CounterSnapshot
 
 
 class UI(Protocol):

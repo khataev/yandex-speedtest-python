@@ -3,12 +3,12 @@ from threading import Event
 from urllib.parse import urlsplit
 
 from config_client import DownloadProbe, YandexConfig
-from connection_utils import ConnectionUtils
 from consts import KiB
-from errors import NoSuitableSession, ServerResponseError
+from errors import ServerResponseError
 from interfaces import UI, MeasurementSession
-from primitives import CounterSnapshot, ProgressCounter
-from uploaders import run_measurement
+from progress import CounterSnapshot, ProgressCounter
+
+from .connection_utils import ConnectionUtils
 
 
 class DownloadSession:
@@ -86,21 +86,3 @@ class DownloadSession:
 
     def check_health(self) -> None:
         pass
-
-
-class Downloader:
-    """Download manager"""
-
-    @classmethod
-    def run(cls, config: YandexConfig, ui: UI) -> None:
-        session = Downloader.prepare_session(config, ui)
-        run_measurement(session, ui)
-
-    @staticmethod
-    def prepare_session(config: YandexConfig, ui: UI) -> MeasurementSession:
-        probes = DownloadSession.select_probes(config)
-
-        if probes:
-            return DownloadSession.prepare(probes[0], ui)
-        else:
-            raise NoSuitableSession()

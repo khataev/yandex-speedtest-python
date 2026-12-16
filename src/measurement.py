@@ -1,12 +1,61 @@
 import time
 from concurrent.futures import ThreadPoolExecutor
+from typing import NamedTuple
 
 from config_client import YandexConfig
 from errors import NoSuitableSession, SSEConnectionEstablishError
-from formulas import calculate_bits_per_second
 from interfaces import UI, MeasurementSession
-from primitives import FinalFrame
-from sessions import SimpleSession, SSESession
+from sessions import DownloadSession, SimpleSession, SSESession
+
+__all__ = ["MeasureDownload", "MeasureUpload"]
+
+
+class MeasureDownload:
+    @classmethod
+    def run(cls, config: YandexConfig, ui: UI) -> None:
+        session = cls.prepare_session(config, ui)
+        run_measurement(session, ui)
+
+    @staticmethod
+    def prepare_session(config: YandexConfig, ui: UI) -> MeasurementSession:
+        probes = DownloadSession.select_probes(config)
+
+        if probes:
+            return DownloadSession.prepare(probes[0], ui)
+        else:
+            raise NoSuitableSession()
+
+
+class MeasureUpload:
+    @classmethod
+    def run(cls, config: YandexConfig, ui: UI) -> None:
+        session = cls.prepare_session(config, ui)
+        run_measurement(session, ui)
+
+    @staticmethod
+    def prepare_session(config: YandexConfig, ui: UI) -> MeasurementSession:
+        probes = SSESession.select_probes(config)
+        if probes:
+            try:
+                return SSESession.prepare(probes[0], ui)
+            except SSEConnectionEstablishError:
+                pass
+
+        probes = SimpleSession.select_probes(config)
+
+        if probes:
+            return SimpleSession.prepare(probes[0], ui)
+        else:
+            raise NoSuitableSession()
+
+
+class FinalFrame(NamedTuple):
+    bytes_read: int
+    speed: float
+
+
+def calculate_bits_per_second(byte_count: int, duration_s: float) -> float:
+    return (byte_count * 8) / (duration_s)
 
 
 def run_measurement(session: MeasurementSession, ui: UI) -> None:
@@ -138,26 +187,3 @@ def run_measurement(session: MeasurementSession, ui: UI) -> None:
         ui.report_progress(
             100, final_frame.bytes_read, final_frame.speed, 0, force=True
         )
-
-
-class Uploader:
-    @staticmethod
-    def run(config: YandexConfig, ui: UI) -> None:
-        session = Uploader.prepare_session(config, ui)
-        run_measurement(session, ui)
-
-    @staticmethod
-    def prepare_session(config: YandexConfig, ui: UI) -> MeasurementSession:
-        probes = SSESession.select_probes(config)
-        if probes:
-            try:
-                return SSESession.prepare(probes[0], ui)
-            except SSEConnectionEstablishError:
-                pass
-
-        probes = SimpleSession.select_probes(config)
-
-        if probes:
-            return SimpleSession.prepare(probes[0], ui)
-        else:
-            raise NoSuitableSession()

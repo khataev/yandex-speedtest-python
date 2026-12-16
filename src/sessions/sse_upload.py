@@ -8,12 +8,12 @@ from threading import Event
 from urllib.parse import urlsplit
 
 from config_client import UploadProbe, YandexConfig
-from connection_utils import ConnectionUtils
 from consts import MB
 from errors import ServerResponseError, SSEConnectionEstablishError
 from interfaces import UI, MeasurementSession
-from primitives import CounterSnapshot, ProgressCounter
+from progress import CounterSnapshot, ProgressCounter
 
+from .connection_utils import ConnectionUtils
 from .multipart import MultipartFactory
 
 

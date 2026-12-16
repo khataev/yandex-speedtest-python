@@ -1,5 +1,4 @@
 KiB = 1024
-MiB = KiB * KiB
+# MiB = KiB * KiB
 KB = 1000
 MB = KB * KB
-CONNECTION_TIMEOUT = 10
