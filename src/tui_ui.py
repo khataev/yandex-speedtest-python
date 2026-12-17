@@ -33,7 +33,6 @@ class TuiUI:
     def report_progress(
         self,
         percentage: float,
-        bytes_read: int,
         bits_per_second: float,
         force: bool = False,
     ) -> None:
@@ -45,23 +44,21 @@ class TuiUI:
             f"{self._generate_progress_bar(percentage)}    "
             f"Скорость: {bits_per_second / MB:0.2f} Мбит/с "
         )
-        if self._is_debug and self._debug_context:
-            frame += "\n\n ===== Доп сведения ===="
-            for key, value in self._debug_context.items():
-                frame += f"\n{key}: {value}"
+        frame = self._render_debug_context(frame)
 
         # No auto-wrap: each explicit newline advances exactly one row.
         print(f"{self._clear_frame()}\x1b[?7l{frame}\x1b[?7h", end="", flush=True)
         self._frame_line_breaks = frame.count("\n")
 
     def finish(self) -> None:
+        print(self._render_debug_context())
         print(f"\n\n{GREEN}КОНЕЦ{RESET}")
 
     def report_error(self, error: Exception) -> None:
         print(f"\n\nОшибка: {error}", file=sys.stderr)
 
     def render_title(self) -> None:
-        print("============= YANDEX INTERNETOMETER =============\n")
+        print("\n🚀 YANDEX INTERNETOMETER 🚀\n")
 
     def render_download_totals(self, bits_per_second: float) -> None:
         print(f"{self._clear_frame()}✅ ВХОДЯЩАЯ: {bits_per_second / MB:0.2f} Мбит/с")
@@ -81,3 +78,11 @@ class TuiUI:
         empty_bars_length = self._PROGRESS_BAR_LENGTH - filled_bars_length
 
         return f"[{self._FILLED_BAR * filled_bars_length}{self._EMPTY_BAR * empty_bars_length}]"
+
+    def _render_debug_context(self, frame: str = "") -> str:
+        if self._is_debug and self._debug_context:
+            frame += "\n\n🛠️ ОТЛАДОЧНАЯ ИНФОРМАЦИЯ: 🛠️\n"
+            for key, value in self._debug_context.items():
+                frame += f"\n{key}: {value}"
+
+        return frame

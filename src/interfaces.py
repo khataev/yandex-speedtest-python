@@ -9,7 +9,6 @@ class UI(Protocol):
     def report_progress(
         self,
         percentage: float,
-        bytes_read: int,
         bits_per_second: float,
         force: bool = False,
     ) -> None: ...

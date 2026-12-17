@@ -3,6 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import NamedTuple
 
 from config_client import YandexConfig
+from consts import MB
 from errors import NoSuitableSession, SSEConnectionEstablishError
 from interfaces import UI, MeasurementSession
 from sessions import DownloadSession, SimpleSession, SSESession
@@ -16,6 +17,7 @@ class MeasureDownload:
         session = cls.prepare_session(config, ui)
         final_frame = run_measurement(session, ui)
         if final_frame is not None:
+            ui.set_debug_context("⬅️ Получено", f"{final_frame.bytes_read / MB:0.2f} МБ")
             ui.render_download_totals(final_frame.speed)
 
     @staticmethod
@@ -34,6 +36,9 @@ class MeasureUpload:
         session = cls.prepare_session(config, ui)
         final_frame = run_measurement(session, ui)
         if final_frame is not None:
+            ui.set_debug_context(
+                "➡️ Отправлено", f"{final_frame.bytes_read / MB:0.2f} МБ"
+            )
             ui.render_upload_totals(final_frame.speed)
 
     @staticmethod
@@ -87,7 +92,7 @@ def run_measurement(session: MeasurementSession, ui: UI) -> FinalFrame | None:
                 keep_spawn_workers = True
 
                 while workers:
-                    ui.set_debug_context("Workers", len(workers))
+                    ui.set_debug_context("👷 Workers", len(workers))
 
                     for worker in tuple(workers):
                         if worker.done():
@@ -133,7 +138,6 @@ def run_measurement(session: MeasurementSession, ui: UI) -> FinalFrame | None:
                             )
                             ui.report_progress(
                                 progress,
-                                bytes_read,
                                 avg_speed,
                             )
                         next_ui_at = now + UI_UPDATE_INTERVAL_S
@@ -187,6 +191,6 @@ def run_measurement(session: MeasurementSession, ui: UI) -> FinalFrame | None:
         session.cleanup()
 
     if final_frame is not None:
-        ui.report_progress(100, final_frame.bytes_read, final_frame.speed, force=True)
+        ui.report_progress(100, final_frame.speed, force=True)
 
     return final_frame
