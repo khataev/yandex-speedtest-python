@@ -2,7 +2,7 @@ import argparse
 
 from config_client import YandexConfigClient
 from interfaces import UI
-from measurement import MeasureDownload, MeasureUpload
+from measurement import MeasureDownload, MeasureLatency, MeasureUpload
 from tui_ui import TuiUI
 
 
@@ -19,6 +19,10 @@ class SpeedTest:
         client = YandexConfigClient()
 
         self._ui.render_line("☎️  Параметры соединения")
+        config = client.get_probes_config()
+
+        # Задержка
+        MeasureLatency.run(config, self._ui)
         # IP
         ip = client.get_ip_v4()
         self._ui.print_ip_info("IPv4", ip)
@@ -27,7 +31,6 @@ class SpeedTest:
         print()
 
         # Замер скорости
-        config = client.get_probes_config()
         self._ui.render_line("⏱️ СКОРОСТЬ")
         if test_download:
             MeasureDownload.run(config, self._ui)

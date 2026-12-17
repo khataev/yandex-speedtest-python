@@ -1,14 +1,42 @@
 import time
 from concurrent.futures import ThreadPoolExecutor
+from statistics import mean, stdev
 from typing import NamedTuple
 
 from config_client import YandexConfig
 from consts import MB
 from errors import NoSuitableSession, SSEConnectionEstablishError
 from interfaces import UI, MeasurementSession
-from sessions import DownloadSession, SimpleSession, SSESession
+from sessions import DownloadSession, LatencySession, SimpleSession, SSESession
 
 __all__ = ["MeasureDownload", "MeasureUpload"]
+
+
+class MeasureLatency:
+    @staticmethod
+    def run(config: YandexConfig, ui: UI) -> None:
+        probes = [probe for probe in config["latency"]["probes"] if probe["url"]]
+        best_latency: float | None = None
+        mean_latency: float | None = None
+        jitter: float | None = None
+        if probes:
+            probe = probes[0]
+
+            session = LatencySession(probe, ui)
+            try:
+                session.start()
+                latencies = [
+                    latency
+                    for _ in range(10)
+                    if (latency := session.make_request()) is not None
+                ]
+                if latencies:
+                    best_latency = min(latencies)
+                    mean_latency = mean(latencies)
+                    jitter = stdev(latencies) if len(latencies) > 1 else 0.0
+            finally:
+                session.stop()
+        ui.print_latency_info(best_latency, mean_latency, jitter)
 
 
 class MeasureDownload:

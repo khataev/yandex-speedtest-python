@@ -24,6 +24,19 @@ class TuiUI:
         self._arrow_frame = 0
         self._is_download: bool = True
 
+    def print_latency_info(
+        self, latency: float | None, mean_latency: float | None, jitter: float | None
+    ) -> None:
+        if latency is not None and mean_latency is not None and jitter is not None:
+            bullet = "✅"
+            value = f"{latency * 1000:0.1f}мc (avg: {mean_latency * 1000:0.1f}мc, jitter: {jitter * 1000:0.1f}мс)"
+
+        else:
+            bullet = "❌"
+            value = "Не удалось определить"
+
+        print(f"{bullet}  Задержка: {value}")
+
     def print_ip_info(self, slug: str, ip: str | None) -> None:
         bullet = "✅" if ip is not None else "❌"
         print(f"{bullet}  {slug}: {ip or 'Не удалось определить'}")

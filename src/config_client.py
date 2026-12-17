@@ -7,6 +7,10 @@ from urllib.request import Request, urlopen
 from pydantic import TypeAdapter, ValidationError
 
 
+class LatencyProbe(TypedDict):
+    url: str
+
+
 class DownloadProbe(TypedDict):
     url: str
     timeout: NotRequired[int]
@@ -24,6 +28,7 @@ class ProbesConfig[ProbeType](TypedDict):
 
 
 class YandexConfig(TypedDict):
+    latency: ProbesConfig[LatencyProbe]
     download: ProbesConfig[DownloadProbe]
     upload: ProbesConfig[UploadProbe]
 

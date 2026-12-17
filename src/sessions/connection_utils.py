@@ -1,7 +1,7 @@
 from http.client import HTTPSConnection
 from urllib.parse import SplitResult
 
-CONNECTION_TIMEOUT = 10
+CONNECTION_TIMEOUT = 5
 
 
 class ConnectionUtils:
