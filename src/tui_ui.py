@@ -24,8 +24,9 @@ class TuiUI:
         self._arrow_frame = 0
         self._is_download: bool = True
 
-    def print_ip_info(self, slug: str, ip: str) -> None:
-        print(f"☎️  {slug}: {ip}")
+    def print_ip_info(self, slug: str, ip: str | None) -> None:
+        bullet = "✅" if ip is not None else "❌"
+        print(f"{bullet}  {slug}: {ip or 'Не удалось определить'}")
 
     def set_debug_context(self, slug: str, message: Any) -> None:
         self._debug_context[slug] = message
@@ -55,7 +56,7 @@ class TuiUI:
         frame = (
             f"{self._progress_arrow()} "
             f"{self._generate_progress_bar(percentage)}    "
-            f"Скорость: {bits_per_second / MB:0.2f} Мбит/с "
+            f"{bits_per_second / MB:0.2f} Мбит/с "
         )
         frame = self._render_debug_context(frame)
 
@@ -74,12 +75,15 @@ class TuiUI:
     def render_title(self) -> None:
         print("\n🚀 YANDEX INTERNETOMETER 🚀\n")
 
+    def render_line(self, line: str) -> None:
+        print(line)
+
     def render_download_totals(self, bits_per_second: float) -> None:
-        print(f"{self._clear_frame()}✅ ВХОДЯЩАЯ: {bits_per_second / MB:0.2f} Мбит/с")
+        print(f"{self._clear_frame()}⬅️ Входящая: {bits_per_second / MB:0.2f} Мбит/с")
         self._frame_line_breaks = 0
 
     def render_upload_totals(self, bits_per_second: float) -> None:
-        print(f"{self._clear_frame()}✅ ИСХОДЯЩАЯ: {bits_per_second / MB:0.2f} Мбит/с")
+        print(f"{self._clear_frame()}➡️ Исходящая: {bits_per_second / MB:0.2f} Мбит/с")
         self._frame_line_breaks = 0
 
     def _clear_frame(self) -> str:

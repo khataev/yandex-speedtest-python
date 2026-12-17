@@ -57,8 +57,8 @@ class YandexConfigClient:
             self._config = self._fetch_config()
         return self._config
 
-    def _get_ip(self, type: Literal["ipv4", "ipv6"]) -> str:
-        fallback = "Не удалось определить"
+    def _get_ip(self, type: Literal["ipv4", "ipv6"]) -> str | None:
+        fallback = None
         try:
             url = f"https://{type}-internet.yandex.net/api/v0/ip"
             headers = {
@@ -78,8 +78,8 @@ class YandexConfigClient:
         except OSError, HTTPException, ValueError:
             return fallback
 
-    def get_ip_v4(self) -> str:
+    def get_ip_v4(self) -> str | None:
         return self._get_ip("ipv4")
 
-    def get_ip_v6(self) -> str:
+    def get_ip_v6(self) -> str | None:
         return self._get_ip("ipv6")
