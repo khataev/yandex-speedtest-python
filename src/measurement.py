@@ -73,6 +73,8 @@ def calculate_bits_per_second(byte_count: int, duration_s: float) -> float:
 def run_measurement(session: MeasurementSession, ui: UI) -> FinalFrame | None:
     final_frame: FinalFrame | None = None
 
+    session.print_probe_info()
+
     try:
         with ThreadPoolExecutor(max_workers=100) as pool:
             try:
@@ -95,7 +97,9 @@ def run_measurement(session: MeasurementSession, ui: UI) -> FinalFrame | None:
                 keep_spawn_workers = True
 
                 while workers:
-                    ui.set_debug_context("👷 Число потоков", len(workers))
+                    ui.set_debug_context(
+                        f"👷 Число потоков ({session.name()})", len(workers)
+                    )
 
                     for worker in tuple(workers):
                         if worker.done():

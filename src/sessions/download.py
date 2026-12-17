@@ -32,6 +32,12 @@ class DownloadSession:
     def prepare(cls, probe: DownloadProbe, ui: UI) -> MeasurementSession:
         return cls(probe, ui)
 
+    def name(self) -> str:
+        return "Входящий канал"
+
+    def print_probe_info(self) -> None:
+        self._ui.set_debug_context("🖥️  Сервер входящего трафика", self._probe["url"])
+
     def start(self, pool: ThreadPoolExecutor) -> None:
         pass
 

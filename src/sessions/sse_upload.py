@@ -29,7 +29,7 @@ class SSESession:
         self._stats_connection = sse_connection
         self._stats_socket = sse_socket
         self._stats_response = sse_response
-        self._parsed_post_url = urlsplit(probe["postUrl"])
+        self._probe = probe
         self._ui = ui
         self._progress_counter = ProgressCounter()
         self._stats_worker: Future[None] | None
@@ -88,6 +88,17 @@ class SSESession:
                 connection.close()
             raise
 
+    def name(self) -> str:
+        return "Исходящий канал (SSE)"
+
+    def print_probe_info(self) -> None:
+        self._ui.set_debug_context(
+            "🖥️  Сервер статистики исходящего трафика", self._probe["statsUrl"]
+        )
+        self._ui.set_debug_context(
+            "🖥️  Сервер исходящего трафика", self._probe["postUrl"]
+        )
+
     def start(self, pool: ThreadPoolExecutor) -> None:
         self._stats_worker = pool.submit(self._start_stats_worker)
 
@@ -129,8 +140,9 @@ class SSESession:
             raise ServerResponseError("Поток статистики завершился до конца замера")
 
     def _upload(self, stop: Event) -> None:
-        connection = ConnectionUtils.create_connection(self._parsed_post_url)
-        target = ConnectionUtils.target_url(self._parsed_post_url)
+        parsed_url = urlsplit(self._probe["postUrl"])
+        connection = ConnectionUtils.create_connection(parsed_url)
+        target = ConnectionUtils.target_url(parsed_url)
 
         try:
             make_multipart = MultipartFactory()
