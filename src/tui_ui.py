@@ -13,6 +13,7 @@ class TuiUI:
     _FILLED_BAR = "█"
     _EMPTY_BAR = "░"
     _PROGRESS_BAR_LENGTH = 25
+    _SPINNER = tuple("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏")
 
     def __init__(self, refresh_interval: float = 0.1, is_debug: bool = False) -> None:
         self._is_debug = is_debug
@@ -20,15 +21,23 @@ class TuiUI:
         self.update_next_render_at()
         self._debug_context: dict[str, Any] = {}
         self._frame_line_breaks = 0
+        self._arrow_frame = 0
+        self._is_download: bool = True
 
     def set_debug_context(self, slug: str, message: Any) -> None:
         self._debug_context[slug] = message
 
     def report_abort(self) -> None:
-        print(f"\n\n{RED}Тест остановлен{RESET}")
+        print(f"\n\n{RED}❌ Тест остановлен ❌{RESET}")
 
     def update_next_render_at(self) -> None:
         self._next_render_at = time.perf_counter() + self._refresh_interval
+
+    def set_is_download(self, is_download: bool) -> None:
+        self._is_download = is_download
+
+    def _progress_arrow(self) -> str:
+        return self._SPINNER[self._arrow_frame % len(self._SPINNER)]
 
     def report_progress(
         self,
@@ -41,6 +50,7 @@ class TuiUI:
 
         self.update_next_render_at()
         frame = (
+            f"{self._progress_arrow()} "
             f"{self._generate_progress_bar(percentage)}    "
             f"Скорость: {bits_per_second / MB:0.2f} Мбит/с "
         )
@@ -49,10 +59,11 @@ class TuiUI:
         # No auto-wrap: each explicit newline advances exactly one row.
         print(f"{self._clear_frame()}\x1b[?7l{frame}\x1b[?7h", end="", flush=True)
         self._frame_line_breaks = frame.count("\n")
+        self._arrow_frame += 1
 
     def finish(self) -> None:
         print(self._render_debug_context())
-        print(f"\n\n{GREEN}КОНЕЦ{RESET}")
+        print(f"\n\n{GREEN}🎉🎉🎉{RESET}")
 
     def report_error(self, error: Exception) -> None:
         print(f"\n\nОшибка: {error}", file=sys.stderr)
@@ -77,7 +88,12 @@ class TuiUI:
         filled_bars_length = int(percentage * self._PROGRESS_BAR_LENGTH / 100)
         empty_bars_length = self._PROGRESS_BAR_LENGTH - filled_bars_length
 
-        return f"[{self._FILLED_BAR * filled_bars_length}{self._EMPTY_BAR * empty_bars_length}]"
+        if self._is_download:
+            result = f"[{self._EMPTY_BAR * empty_bars_length}{self._FILLED_BAR * filled_bars_length}]"
+        else:
+            result = f"[{self._FILLED_BAR * filled_bars_length}{self._EMPTY_BAR * empty_bars_length}]"
+
+        return result
 
     def _render_debug_context(self, frame: str = "") -> str:
         if self._is_debug and self._debug_context:

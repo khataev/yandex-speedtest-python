@@ -119,9 +119,9 @@ class SSESession:
                         last_stats_received_at = time.perf_counter()
         finally:
             self._ui.set_debug_context(
-                "SSE stats",
-                f"SSE was opened for: {time.perf_counter() - started_at:0.2f}s, "
-                f"last_stats_received after: {last_stats_received_at - started_at:0.2f}s",
+                "*️⃣  SSE статистика",
+                f"Время жизни соединения: {time.perf_counter() - started_at:0.2f}с, "
+                f"Время приема данных от сервера: {last_stats_received_at - started_at:0.2f}с",
             )
 
     def check_health(self) -> None:

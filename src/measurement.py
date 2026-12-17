@@ -17,7 +17,9 @@ class MeasureDownload:
         session = cls.prepare_session(config, ui)
         final_frame = run_measurement(session, ui)
         if final_frame is not None:
-            ui.set_debug_context("⬅️ Получено", f"{final_frame.bytes_read / MB:0.2f} МБ")
+            ui.set_debug_context(
+                "⬅️  Получено", f"{final_frame.bytes_read / MB:0.2f} МБ"
+            )
             ui.render_download_totals(final_frame.speed)
 
     @staticmethod
@@ -34,10 +36,11 @@ class MeasureUpload:
     @classmethod
     def run(cls, config: YandexConfig, ui: UI) -> None:
         session = cls.prepare_session(config, ui)
+        ui.set_is_download(False)
         final_frame = run_measurement(session, ui)
         if final_frame is not None:
             ui.set_debug_context(
-                "➡️ Отправлено", f"{final_frame.bytes_read / MB:0.2f} МБ"
+                "➡️  Отправлено", f"{final_frame.bytes_read / MB:0.2f} МБ"
             )
             ui.render_upload_totals(final_frame.speed)
 
@@ -92,7 +95,7 @@ def run_measurement(session: MeasurementSession, ui: UI) -> FinalFrame | None:
                 keep_spawn_workers = True
 
                 while workers:
-                    ui.set_debug_context("👷 Workers", len(workers))
+                    ui.set_debug_context("👷 Число потоков", len(workers))
 
                     for worker in tuple(workers):
                         if worker.done():
