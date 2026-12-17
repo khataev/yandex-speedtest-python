@@ -1,6 +1,8 @@
+import ipaddress
+import json
 from http.client import HTTPException
-from typing import NotRequired, TypedDict
-from urllib.request import urlopen
+from typing import Literal, NotRequired, TypedDict
+from urllib.request import Request, urlopen
 
 from pydantic import TypeAdapter, ValidationError
 
@@ -31,7 +33,7 @@ class ConfigLoadError(RuntimeError):
 
 
 class YandexConfigClient:
-    """Configuration manager"""
+    """Yandex API client"""
 
     def __init__(self) -> None:
         self._config: YandexConfig | None = None
@@ -50,7 +52,34 @@ class YandexConfigClient:
         except ValidationError as exc:
             raise ConfigLoadError("Сервер вернул некорректную конфигурацию") from exc
 
-    def get_config(self) -> YandexConfig:
+    def get_probes_config(self) -> YandexConfig:
         if self._config is None:
             self._config = self._fetch_config()
         return self._config
+
+    def _get_ip(self, type: Literal["ipv4", "ipv6"]) -> str:
+        fallback = "Не удалось определить"
+        try:
+            url = f"https://{type}-internet.yandex.net/api/v0/ip"
+            headers = {
+                "Origin": "https://yandex.ru",
+                "Referer": "https://yandex.ru/internet/",
+            }
+            request = Request(url, headers=headers)
+            with urlopen(request, timeout=5) as response:
+                value = json.load(response)
+                address = ipaddress.ip_address(value)
+
+                return (
+                    str(value)
+                    if address.is_global and not address.is_multicast
+                    else fallback
+                )
+        except OSError, HTTPException, ValueError:
+            return fallback
+
+    def get_ip_v4(self) -> str:
+        return self._get_ip("ipv4")
+
+    def get_ip_v6(self) -> str:
+        return self._get_ip("ipv6")

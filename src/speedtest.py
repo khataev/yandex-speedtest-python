@@ -13,8 +13,19 @@ class SpeedTest:
         self._ui = ui
 
     def run(self, test_download: bool = True, test_upload: bool = True) -> None:
-        config = YandexConfigClient().get_config()
+        # Заголовок
         self._ui.render_title()
+
+        client = YandexConfigClient()
+
+        # IP
+        ip = client.get_ip_v4()
+        self._ui.print_ip_info("IPv4", ip)
+        ip = client.get_ip_v6()
+        self._ui.print_ip_info("IPv6", ip)
+
+        # Замер скорости
+        config = client.get_probes_config()
         if test_download:
             MeasureDownload.run(config, self._ui)
         if test_upload:

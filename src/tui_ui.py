@@ -24,6 +24,9 @@ class TuiUI:
         self._arrow_frame = 0
         self._is_download: bool = True
 
+    def print_ip_info(self, slug: str, ip: str) -> None:
+        print(f"☎️  {slug}: {ip}")
+
     def set_debug_context(self, slug: str, message: Any) -> None:
         self._debug_context[slug] = message
 
