@@ -14,9 +14,11 @@ class SpeedTest:
 
     def run(self, test_download: bool = True, test_upload: bool = True) -> None:
         config = YandexConfigClient().get_config()
+        self._ui.render_title()
         if test_download:
             MeasureDownload.run(config, self._ui)
         if test_upload:
+            print()
             MeasureUpload.run(config, self._ui)
 
         self._ui.finish()

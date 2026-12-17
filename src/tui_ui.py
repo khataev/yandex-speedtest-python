@@ -35,29 +35,23 @@ class TuiUI:
         percentage: float,
         bytes_read: int,
         bits_per_second: float,
-        num_workers: int,
         force: bool = False,
     ) -> None:
         if not force and self._next_render_at > time.perf_counter():
             return
 
         self.update_next_render_at()
-        # TODO: Прочитано / Загружено
         frame = (
             f"{self._generate_progress_bar(percentage)}    "
-            f"Прочитано: {bytes_read / MB:0.2f} МБ, "
-            f"Скорость: {bits_per_second / MB:0.2f} Мбит/с"
+            f"Скорость: {bits_per_second / MB:0.2f} Мбит/с "
         )
         if self._is_debug and self._debug_context:
             frame += "\n\n ===== Доп сведения ===="
             for key, value in self._debug_context.items():
                 frame += f"\n{key}: {value}"
 
-        up = f"\x1b[{self._frame_line_breaks}A" if self._frame_line_breaks else ""
-        # Erase from column two to avoid archiving the frame in tmux scrollback.
-        clear = f"\r{up}\x1b[C\x1b[J\r"
         # No auto-wrap: each explicit newline advances exactly one row.
-        print(f"{clear}\x1b[?7l{frame}\x1b[?7h", end="", flush=True)
+        print(f"{self._clear_frame()}\x1b[?7l{frame}\x1b[?7h", end="", flush=True)
         self._frame_line_breaks = frame.count("\n")
 
     def finish(self) -> None:
@@ -65,6 +59,22 @@ class TuiUI:
 
     def report_error(self, error: Exception) -> None:
         print(f"\n\nОшибка: {error}", file=sys.stderr)
+
+    def render_title(self) -> None:
+        print("============= YANDEX INTERNETOMETER =============\n")
+
+    def render_download_totals(self, bits_per_second: float) -> None:
+        print(f"{self._clear_frame()}✅ ВХОДЯЩАЯ: {bits_per_second / MB:0.2f} Мбит/с")
+        self._frame_line_breaks = 0
+
+    def render_upload_totals(self, bits_per_second: float) -> None:
+        print(f"{self._clear_frame()}✅ ИСХОДЯЩАЯ: {bits_per_second / MB:0.2f} Мбит/с")
+        self._frame_line_breaks = 0
+
+    def _clear_frame(self) -> str:
+        up = f"\x1b[{self._frame_line_breaks}A" if self._frame_line_breaks else ""
+        # Erase from column two to avoid archiving the frame in tmux scrollback.
+        return f"\r{up}\x1b[C\x1b[J\r"
 
     def _generate_progress_bar(self, percentage: float) -> str:
         filled_bars_length = int(percentage * self._PROGRESS_BAR_LENGTH / 100)

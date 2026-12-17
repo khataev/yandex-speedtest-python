@@ -14,7 +14,9 @@ class MeasureDownload:
     @classmethod
     def run(cls, config: YandexConfig, ui: UI) -> None:
         session = cls.prepare_session(config, ui)
-        run_measurement(session, ui)
+        final_frame = run_measurement(session, ui)
+        if final_frame is not None:
+            ui.render_download_totals(final_frame.speed)
 
     @staticmethod
     def prepare_session(config: YandexConfig, ui: UI) -> MeasurementSession:
@@ -30,7 +32,9 @@ class MeasureUpload:
     @classmethod
     def run(cls, config: YandexConfig, ui: UI) -> None:
         session = cls.prepare_session(config, ui)
-        run_measurement(session, ui)
+        final_frame = run_measurement(session, ui)
+        if final_frame is not None:
+            ui.render_upload_totals(final_frame.speed)
 
     @staticmethod
     def prepare_session(config: YandexConfig, ui: UI) -> MeasurementSession:
@@ -58,7 +62,7 @@ def calculate_bits_per_second(byte_count: int, duration_s: float) -> float:
     return (byte_count * 8) / (duration_s)
 
 
-def run_measurement(session: MeasurementSession, ui: UI) -> None:
+def run_measurement(session: MeasurementSession, ui: UI) -> FinalFrame | None:
     final_frame: FinalFrame | None = None
 
     try:
@@ -131,7 +135,6 @@ def run_measurement(session: MeasurementSession, ui: UI) -> None:
                                 progress,
                                 bytes_read,
                                 avg_speed,
-                                sum(worker.running() for worker in workers),
                             )
                         next_ui_at = now + UI_UPDATE_INTERVAL_S
 
@@ -184,6 +187,6 @@ def run_measurement(session: MeasurementSession, ui: UI) -> None:
         session.cleanup()
 
     if final_frame is not None:
-        ui.report_progress(
-            100, final_frame.bytes_read, final_frame.speed, 0, force=True
-        )
+        ui.report_progress(100, final_frame.bytes_read, final_frame.speed, force=True)
+
+    return final_frame
