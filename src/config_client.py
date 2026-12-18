@@ -20,6 +20,7 @@ class UploadProbe(TypedDict):
     url: str
     postUrl: str
     statsUrl: str
+    websocketUrl: str
     timeout: NotRequired[int]
 
 

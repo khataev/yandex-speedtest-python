@@ -3,6 +3,7 @@ from .download import DownloadSession
 from .latency import LatencySession
 from .simple_upload import SimpleSession
 from .sse_upload import SSESession
+from .websockets import WebsocketSession
 
 __all__ = [
     "ConnectionUtils",
@@ -10,4 +11,5 @@ __all__ = [
     "LatencySession",
     "SSESession",
     "SimpleSession",
+    "WebsocketSession",
 ]

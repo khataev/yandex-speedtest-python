@@ -7,7 +7,13 @@ from config_client import YandexConfig
 from consts import MB
 from errors import NoSuitableSession, SSEConnectionEstablishError
 from interfaces import UI, MeasurementSession
-from sessions import DownloadSession, LatencySession, SimpleSession, SSESession
+from sessions import (
+    DownloadSession,
+    LatencySession,
+    SimpleSession,
+    SSESession,
+    WebsocketSession,
+)
 
 __all__ = ["MeasureDownload", "MeasureUpload"]
 
@@ -74,6 +80,12 @@ class MeasureUpload:
 
     @staticmethod
     def prepare_session(config: YandexConfig, ui: UI) -> MeasurementSession:
+        # Стратегия по-умолчанию: WS -> SSE -> Simple POST
+        probes = WebsocketSession.select_probes(config)
+
+        if probes:
+            return WebsocketSession.prepare(probes[0], ui)
+
         probes = SSESession.select_probes(config)
         if probes:
             try:

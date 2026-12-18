@@ -77,7 +77,6 @@ class DownloadSession:
             finally:
                 connection.close()
 
-            # TODO: нужно ли нам обрабатывать этот случай? При обрыве соединения ожидаю исключение от самой библиотеки?
             if bytes_read == 0 and not stop.is_set():
                 raise ServerResponseError("Пустое тело ответа")
 
