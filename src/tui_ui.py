@@ -86,7 +86,7 @@ class TuiUI:
         print(f"\n\nОшибка: {error}", file=sys.stderr)
 
     def render_title(self) -> None:
-        print("\n🚀 YANDEX INTERNETOMETER 🚀\n")
+        print("\n🚀 YANDEX SPEEDTEST 🚀\n")
 
     def render_line(self, line: str) -> None:
         print(line)
