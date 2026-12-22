@@ -228,6 +228,9 @@ def run_measurement(session: MeasurementSession, ui: UI) -> FinalFrame | None:
                         next_session_tick_at = now + SESSION_TICK_INTERVAL_S
 
             finally:
+                if final_frame is not None:
+                    ui.report_progress(100, final_frame.speed, force=True)
+
                 # gracefully stop workers
                 session.stop()
 
@@ -236,8 +239,5 @@ def run_measurement(session: MeasurementSession, ui: UI) -> FinalFrame | None:
     finally:
         # cleanup resources
         session.cleanup()
-
-    if final_frame is not None:
-        ui.report_progress(100, final_frame.speed, force=True)
 
     return final_frame

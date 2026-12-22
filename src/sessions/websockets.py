@@ -49,9 +49,12 @@ class WebsocketSession:
         pass
 
     def spawn_worker(self, pool: ThreadPoolExecutor) -> Future[None]:
-        connection = connect(self._probe["websocketUrl"] + "&type=upload")
+        connection = connect(
+            self._probe["websocketUrl"] + "&type=upload",
+            close_timeout=1.0,
+        )
         self._stats_workers.append(pool.submit(self._start_stats_worker, connection))
-        return pool.submit(self._upload, connection, self._stop)
+        return pool.submit(self._upload, connection)
 
     def tick(self) -> None:
         pass
@@ -88,10 +91,10 @@ class WebsocketSession:
                 if type(bytes_count) is int and bytes_count > 0:
                     self._progress_counter.increment_bytes(bytes_count)
 
-    def _upload(self, connection: ClientConnection, stop: Event) -> None:
+    def _upload(self, connection: ClientConnection) -> None:
         try:
             chunk = bytes(64 * KiB)
-            while not stop.is_set():
+            while not self._stop.is_set():
                 connection.send(chunk)
 
         finally:
